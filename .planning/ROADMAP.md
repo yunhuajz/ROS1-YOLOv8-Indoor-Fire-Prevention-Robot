@@ -8,8 +8,8 @@
 | # | Phase | Goal | Requirements | Success Criteria |
 |---|-------|------|--------------|------------------|
 | 1 | Infrastructure | Robust distributed compute foundation | INF-01 to INF-08 | Network auto-config, Safe Mode, commander script working |
-| 2 | 3/3 | Complete    | 2026-03-14 | Robot moves accurately, odometry compensated |
-| 3 | 1/3 | In Progress|  | Waypoint persistence, blind nav, SEARCHING recovery |
+| 2 | Navigation Core | Accurate movement with compensated odometry | NAV-01 to NAV-05 | 26.08x scale, 0.001 deadzone, ArUco detection |
+| 3 | Spatial Memory | Waypoint persistence and resilient navigation | NAV-06 to NAV-09, INF-08 | 116 tests, mission.launch, blind nav + SEARCHING |
 | 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
 | 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
 
@@ -77,20 +77,22 @@
 
 **Requirements:** NAV-06, NAV-07, NAV-08, NAV-09, INF-08
 
-**Plans:** 1/3 plans executed
+**Plans:** 3/3 plans complete
 
 **Plan list:**
-- [ ] 03-01-PLAN.md — Create waypoint database module (atomic YAML persistence)
-- [ ] 03-02-PLAN.md — Create mission manager node (state machine + blind nav + SEARCHING)
-- [ ] 03-03-PLAN.md — Create launch file and integration tests
+- [x] 03-01-PLAN.md — Create waypoint database module (atomic YAML persistence)
+- [x] 03-02-PLAN.md — Create mission manager node (state machine + blind nav + SEARCHING)
+- [x] 03-03-PLAN.md — Create launch file and integration tests
 
 **Success Criteria:**
-1. Waypoints saved to YAML with timestamps and coordinates
-2. Robot dead-reckons 0.5-1m without markers while maintaining <10% position error
-3. SEARCHING state triggers after 1m blind travel or confidence threshold
-4. SEARCHING recovery reacquires markers within 30 seconds
-5. Pre-pointing smooths transitions between waypoints
-6. Safe Mode triggers emergency brake on 500ms odom silence
+1. Waypoints saved to YAML with timestamps and coordinates (NAV-06)
+2. Robot dead-reckons 0.5-1m without markers while maintaining <10% position error (NAV-07)
+3. SEARCHING state triggers after 1m blind travel or confidence threshold (NAV-08)
+4. SEARCHING recovery reacquires markers within 30 seconds (NAV-08)
+5. Pre-pointing smooths transitions between waypoints (NAV-09)
+6. Safe Mode triggers emergency brake on 500ms odom silence (INF-08)
+7. **All 116 tests passing**
+8. **mission.launch launches complete navigation stack**
 
 **Notes:**
 - 0→1→2→1→0 loop requires reliable waypoint memory
@@ -99,6 +101,7 @@
 - Wave 1 (03-01): Waypoint database - pure Python, no dependencies
 - Wave 2 (03-02): Mission manager - depends on waypoint database
 - Wave 3 (03-03): Integration - launch file depends on all nodes
+- **Completed:** 2026-03-14
 
 ### Phase 4: Fire Detection
 **Goal:** Deploy YOLOv8 inference with bandwidth optimization and false positive suppression
@@ -172,4 +175,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after Phase 3 planning - 3 plans created in 3 waves*
+*Last updated: 2026-03-14 after Phase 3 completion - All 116 tests passing, mission.launch created*
