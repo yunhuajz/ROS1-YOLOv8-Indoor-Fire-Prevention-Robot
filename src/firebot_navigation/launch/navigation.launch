@@ -1,0 +1,20 @@
+<launch>
+  <!-- FireBot Navigation Launch File -->
+  <!-- Launches both odom_correction and aruco_locator nodes -->
+
+  <!-- Odometry Correction Node -->
+  <!-- Scales position (x,y) and velocity (vx,vy) by 26.08 -->
+  <!-- Applies 0.001 m/s deadzone to vx and vy -->
+  <node name="odom_correction" pkg="firebot_navigation" type="odom_correction.py" output="screen" respawn="true">
+    <param name="scale" value="26.08" />
+    <param name="deadzone" value="0.001" />
+  </node>
+
+  <!-- ArUco Marker Locator Node -->
+  <!-- Uses cv2.imdecode for CompressedImage -->
+  <!-- Distance formula: (0.081 * 455.74) / pixel_width -->
+  <node name="aruco_locator" pkg="firebot_navigation" type="aruco_locator.py" output="screen" respawn="true">
+    <param name="marker_size" value="0.081" />
+    <param name="fx" value="455.74" />
+  </node>
+</launch>
