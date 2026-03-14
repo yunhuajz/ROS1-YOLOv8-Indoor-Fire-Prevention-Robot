@@ -2,15 +2,15 @@
 
 **Initialized:** 2026-03-14
 **Current Phase:** 2 (Navigation Core)
-**Current Plan:** 0 of 3
-**Status:** **Phase 2 Planning Complete**
+**Current Plan:** 1 of 3
+**Status:** **Phase 2 In Progress**
 
 ## Progress
 
 | Phase | Status | Plans | Progress |
 |-------|--------|-------|----------|
 | 1 | **Complete + UAT** | 4/4 | 100% |
-| 2 | **Planning Complete** | 0/3 | 0% |
+| 2 | **In Progress** | 1/3 | 33% |
 | 3 | Pending | 0/0 | 0% |
 | 4 | Pending | 0/0 | 0% |
 | 5 | Pending | 0/0 | 0% |
@@ -35,7 +35,7 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 
 | Plan | Wave | Objective | Files | Requirements | Status |
 |------|------|-----------|-------|--------------|--------|
-| 02-01 | 1 | Odometry correction node | src/firebot_navigation/nodes/odom_correction.py, tests/ | NAV-03, NAV-04, NAV-05 | **Planned** |
+| 02-01 | 1 | Odometry correction node | src/firebot_navigation/nodes/odom_correction.py, tests/ | NAV-03, NAV-04, NAV-05 | **Complete** |
 | 02-02 | 1 | ArUco marker detection | src/firebot_navigation/nodes/aruco_locator.py, msg/MarkerDetection.msg | NAV-01, NAV-02 | **Planned** |
 | 02-03 | 2 | Launch + integration tests | src/firebot_navigation/launch/navigation.launch, tests/test_integration.py | All NAV | **Planned** |
 
@@ -85,6 +85,9 @@ None
 
 ## Recent Changes
 
+- 2026-03-14: Plan 02-01 completed - Odometry correction node with 26.08x scale and 0.001 m/s deadzone
+- 2026-03-14: All 10 unit tests passing for odom_correction.py
+- 2026-03-14: No-TF architecture verified (no tf2_ros imports)
 - 2026-03-14: Phase 2 plans updated with strict algorithm constraints
 - 2026-03-14: Added No-TF verification: grep "tf2_ros\|TransformBroadcaster" must return nothing
 - 2026-03-14: Added cv2.imdecode requirement for CompressedImage
@@ -111,5 +114,11 @@ None
    - grep checks for hardcoded (0.081 * 455.74) distance formula
    - grep checks for velocity scaling (vx *= 26.08, vy *= 26.08)
 
+## Next Actions
+
+1. **Continue Phase 2 Execution** - Plan 02-02 (ArUco marker detection) can run in parallel
+2. **Plan 02-02 Ready** - Create aruco_locator.py with hardcoded distance formula
+3. **Plan 02-03 Waiting** - Launch file depends on both 02-01 and 02-02 complete
+
 ---
-*Last updated: 2026-03-14 after Phase 2 planning*
+*Last updated: 2026-03-14 after Plan 02-01 completion*
