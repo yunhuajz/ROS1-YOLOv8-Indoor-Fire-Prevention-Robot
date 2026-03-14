@@ -9,7 +9,7 @@
 |---|-------|------|--------------|------------------|
 | 1 | Infrastructure | Robust distributed compute foundation | INF-01 to INF-08 | Network auto-config, Safe Mode, commander script working |
 | 2 | Navigation Core | Accurate movement with compensated odometry | NAV-01 to NAV-05 | 26.08x scale, 0.001 deadzone, ArUco detection |
-| 3 | Spatial Memory | Waypoint persistence and resilient navigation | NAV-06 to NAV-09, INF-08 | 116 tests, mission.launch, blind nav + SEARCHING |
+| 3 | Spatial Memory | Complete    | 2026-03-14 | 116 tests, mission.launch, blind nav + SEARCHING |
 | 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
 | 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
 
