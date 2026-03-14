@@ -8,7 +8,7 @@
 | # | Phase | Goal | Requirements | Success Criteria |
 |---|-------|------|--------------|------------------|
 | 1 | Infrastructure | Robust distributed compute foundation | INF-01 to INF-08 | Network auto-config, Safe Mode, commander script working |
-| 2 | 3/3 | Complete|  | Robot moves accurately, odometry compensated |
+| 2 | 3/3 | Complete    | 2026-03-14 | Robot moves accurately, odometry compensated |
 | 3 | Spatial Memory | Waypoints and blind navigation | NAV-06 to NAV-09 | Waypoint persistence, blind nav, SEARCHING recovery |
 | 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
 | 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
@@ -51,7 +51,7 @@
 
 **Requirements:** NAV-01, NAV-02, NAV-03, NAV-04, NAV-05
 
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans complete
 
 **Plan list:**
 - [x] 02-01-PLAN.md — Create odometry correction node (26.08x scale + deadzone)
