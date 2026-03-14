@@ -1,0 +1,35 @@
+// generated from rosidl_adapter/resource/msg.idl.em
+// with input from firebot_msgs/msg/FireResult.msg
+// generated code does not contain a copyright notice
+
+#include "geometry_msgs/msg/Point.idl"
+#include "std_msgs/msg/Header.idl"
+
+module firebot_msgs {
+  module msg {
+    @verbatim (language="comment", text=
+      "Fire detection result message" "\n"
+      "No image data included - bandwidth optimization")
+    struct FireResult {
+      @verbatim (language="comment", text=
+        "Standard ROS header (timestamp, frame_id)")
+      std_msgs::msg::Header header;
+
+      @verbatim (language="comment", text=
+        "True if fire detected in frame")
+      boolean fire_detected;
+
+      @verbatim (language="comment", text=
+        "Detection confidence 0.0-1.0")
+      double confidence;
+
+      @verbatim (language="comment", text=
+        "3D position estimate (x,y,z in meters)")
+      geometry_msgs::msg::Point position;
+
+      @verbatim (language="comment", text=
+        "State: \"SEARCHING\", \"DETECTED\", \"CONFIRMED\", \"LOST\"")
+      string status;
+    };
+  };
+};

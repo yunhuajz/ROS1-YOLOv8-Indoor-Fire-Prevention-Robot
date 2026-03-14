@@ -1,0 +1,6 @@
+Invoking command in '/home/yh/fire/build/firebot_msgs': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake /home/yh/fire/src/firebot_msgs -DCATKIN_INSTALL_INTO_PREFIX_ROOT=0 -DCMAKE_INSTALL_PREFIX=/home/yh/fire/install/firebot_msgs
+Invoked command in '/home/yh/fire/build/firebot_msgs' returned '0': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake /home/yh/fire/src/firebot_msgs -DCATKIN_INSTALL_INTO_PREFIX_ROOT=0 -DCMAKE_INSTALL_PREFIX=/home/yh/fire/install/firebot_msgs
+Invoking command in '/home/yh/fire/build/firebot_msgs': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake --build /home/yh/fire/build/firebot_msgs -- -j16 -l16
+Invoked command in '/home/yh/fire/build/firebot_msgs' returned '0': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake --build /home/yh/fire/build/firebot_msgs -- -j16 -l16
+Invoking command in '/home/yh/fire/build/firebot_msgs': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake --install /home/yh/fire/build/firebot_msgs
+Invoked command in '/home/yh/fire/build/firebot_msgs' returned '0': CONDA_PROMPT_MODIFIER=(base) /usr/bin/cmake --install /home/yh/fire/build/firebot_msgs

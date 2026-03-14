@@ -1,0 +1,14 @@
+{
+	"backtraceGraph" : 
+	{
+		"commands" : [],
+		"files" : [],
+		"nodes" : []
+	},
+	"installers" : [],
+	"paths" : 
+	{
+		"build" : "firebot_msgs__py",
+		"source" : "/home/yh/fire/build/firebot_msgs/firebot_msgs__py"
+	}
+}

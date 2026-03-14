@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sudo npm i:*)",
+      "Bash(node:*)",
+      "Bash(claude:*)",
+      "Bash(claude-code:*)",
+      "Bash(pip:*)",
+      "Bash(python -c:*)",
+      "Bash(lspci:*)",
+      "Bash(head:*)",
+      "Bash(nvidia-smi:*)",
+      "Bash(python3:*)",
+      "Bash(ls:*)",
+      "Bash(find:*)",
+      "Bash(sudo cp:*)",
+      "Bash(python3.8:*)",
+      "Bash(chmod:*)",
+      "Bash(catkin_make:*)",
+      "Bash(colcon build:*)",
+      "Bash(sudo apt-get update && sudo apt-get install xterm -y)",
+      "Bash(sudo -n true && echo \"sudo without password\" || echo \"sudo requires password\")",
+      "Bash(source /opt/ros/melodic/setup.bash 2>/dev/null && rospack find teleop_twist_keyboard || echo \"包未找到或未source\")",
+      "Bash(xmllint --noout src/fire_analyzer/launch/patrol.launch 2>&1 || echo \"XML语法检查失败\")",
+      "Bash(xmllint --noout src/fire_analyzer/package.xml 2>&1)",
+      "Bash(touch ~/.claude/plugins/marketplaces/claude-plugins-official/plugins/pyright-lsp/test.tmp 2>&1 && rm ~/.claude/plugins/marketplaces/claude-plugins-official/plugins/pyright-lsp/test.tmp && echo \"writable\" || echo \"not writable\")",
+      "Bash(bash -n /home/yh/firebot_ws/on.sh && echo \"on.sh语法正确\")",
+      "Bash(bash -n /home/yh/firebot_ws/off.sh && echo \"off.sh语法正确\")",
+      "Bash(cat /home/yh/firebot_ws/CLAUDE.md | sed 's/\\\\\\\\//g' | sed 's/\\\\.off\\\\.\\\\/off\\\\.sh/off.sh/g' | sed 's/\\\\.on\\\\.\\\\/on\\\\.sh/on.sh/g' > /tmp/claude_fixed.md && mv /tmp/claude_fixed.md /home/yh/firebot_ws/CLAUDE.md)",
+      "Bash(sed -i 's/### 模式切换机制n- /### 模式切换机制\\\\n- /' /home/yh/firebot_ws/CLAUDE.md && sed -i 's/- \\\\[ \\\\] k 键接管：在 AUTO_PATROL 下按 k 键立即切回 MANUAL/- [ ] k 键接管：在 AUTO_PATROL 下按 k 键立即切回 MANUAL，云台归位/' /home/yh/firebot_ws/CLAUDE.md)",
+      "Read(//home/yh/firebot_ws/NR==225 {sub\\(/MANUAL$/**)",
+      "Bash(mv /tmp/cl.md /home/yh/firebot_ws/CLAUDE.md)",
+      "Bash(timeout 10 ./start_all.sh 2>&1 | head -30)",
+      "Skill(gsd:plan-phase)",
+      "WebSearch"
+    ]
+  }
+}

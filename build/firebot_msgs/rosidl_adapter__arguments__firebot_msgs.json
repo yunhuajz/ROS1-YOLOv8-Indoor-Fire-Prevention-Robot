@@ -1,0 +1,6 @@
+{
+  "package_name": "firebot_msgs",
+  "non_idl_tuples": [
+    "/home/yh/fire/src/firebot_msgs:msg/FireResult.msg"
+  ]
+}

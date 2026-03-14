@@ -20,6 +20,14 @@
 
 **Requirements:** INF-01, INF-02, INF-03, INF-04, INF-05, INF-06, INF-07, INF-08
 
+**Plans:** 4 plans in 3 waves
+
+**Plan list:**
+- [ ] 01-01-PLAN.md — Create ROS message package (FireResult.msg)
+- [ ] 01-02-PLAN.md — Create utility library and Docker configuration
+- [ ] 01-03-PLAN.md — Create commander script with --fast flag
+- [ ] 01-04-PLAN.md — Document Safe Mode architecture (deferred to Phase 3)
+
 **Success Criteria:**
 1. `./firebot_commander.sh` successfully detects local IP (auto or FORCE_IP override)
 2. Pre-flight check fails gracefully with clear error if robot master unreachable
@@ -28,10 +36,13 @@
 5. Catkin workspace builds FireResult.msg successfully
 6. `--fast` flag skips compilation when requested
 7. `LIBGL_ALWAYS_SOFTWARE=1` prevents GUI crashes in Docker
-8. Safe Mode triggers within 500ms of communication loss
+8. Safe Mode architecture documented for Phase 3 implementation
 
 **Notes:**
 - Critical path: All subsequent phases depend on this infrastructure
+- Wave 1 (01-01): Message package - foundation, no dependencies
+- Wave 2 (01-02): Utility library - functions for commander
+- Wave 3 (01-03, 01-04): Commander script + Safe Mode docs - depends on Waves 1-2
 - Risk: SSH key setup for time sync must be documented
 - Docker rendering is common pain point — LIBGL export essential
 
@@ -141,4 +152,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after initialization*
+*Last updated: 2026-03-14 after phase planning*
