@@ -18,12 +18,12 @@
 
 ### NAV - Navigation
 
-- [ ] **NAV-01**: ArUco marker detection with semantic mapping
-- [ ] **NAV-02**: Monocular distance estimation (fx=455.74 calibration)
+- [x] **NAV-01**: ArUco marker detection with semantic mapping
+- [x] **NAV-02**: Monocular distance estimation (fx=455.74 calibration)
 - [x] **NAV-03**: No-TF odometry processing from /firebot/odom_corrected
 - [x] **NAV-04**: 26.08x linear odometry compensation
 - [x] **NAV-05**: Velocity deadzone filtering
-- [ ] **NAV-06**: Waypoint persistence in YAML format
+- [x] **NAV-06**: Waypoint persistence in YAML format
 - [ ] **NAV-07**: Blind navigation (0.5-1m dead reckoning) on marker loss
 - [ ] **NAV-08**: SEARCHING state recovery (rotate to reacquire markers)
 - [ ] **NAV-09**: Pre-pointing for smooth waypoint transitions
@@ -76,12 +76,12 @@
 | INF-06 | Phase 1 | Complete |
 | INF-07 | Phase 1 | Complete |
 | INF-08 | Phase 1 | Deferred to Phase 3 |
-| NAV-01 | Phase 2 | Pending |
-| NAV-02 | Phase 2 | Pending |
+| NAV-01 | Phase 2 | Complete |
+| NAV-02 | Phase 2 | Complete |
 | NAV-03 | Phase 2 | Complete |
 | NAV-04 | Phase 2 | Complete |
 | NAV-05 | Phase 2 | Complete |
-| NAV-06 | Phase 3 | Pending |
+| NAV-06 | Phase 3 | Complete |
 | NAV-07 | Phase 3 | Pending |
 | NAV-08 | Phase 3 | Pending |
 | NAV-09 | Phase 3 | Pending |

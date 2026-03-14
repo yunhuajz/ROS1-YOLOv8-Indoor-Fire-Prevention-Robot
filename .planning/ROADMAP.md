@@ -9,7 +9,7 @@
 |---|-------|------|--------------|------------------|
 | 1 | Infrastructure | Robust distributed compute foundation | INF-01 to INF-08 | Network auto-config, Safe Mode, commander script working |
 | 2 | 3/3 | Complete    | 2026-03-14 | Robot moves accurately, odometry compensated |
-| 3 | Spatial Memory | Waypoints and blind navigation | NAV-06 to NAV-09 | Waypoint persistence, blind nav, SEARCHING recovery |
+| 3 | 1/3 | In Progress|  | Waypoint persistence, blind nav, SEARCHING recovery |
 | 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
 | 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
 
@@ -56,7 +56,7 @@
 **Plan list:**
 - [x] 02-01-PLAN.md — Create odometry correction node (26.08x scale + deadzone)
 - [x] 02-02-PLAN.md — Create ArUco marker detection node (distance estimation)
-- [ ] 02-03-PLAN.md — Create launch file and integration tests
+- [x] 02-03-PLAN.md — Create launch file and integration tests
 
 **Success Criteria:**
 1. ArUco markers detected at 10+ Hz with accurate corner positions
@@ -75,7 +75,14 @@
 ### Phase 3: Spatial Memory
 **Goal:** Implement waypoint persistence and resilient navigation with blind recovery
 
-**Requirements:** NAV-06, NAV-07, NAV-08, NAV-09
+**Requirements:** NAV-06, NAV-07, NAV-08, NAV-09, INF-08
+
+**Plans:** 1/3 plans executed
+
+**Plan list:**
+- [ ] 03-01-PLAN.md — Create waypoint database module (atomic YAML persistence)
+- [ ] 03-02-PLAN.md — Create mission manager node (state machine + blind nav + SEARCHING)
+- [ ] 03-03-PLAN.md — Create launch file and integration tests
 
 **Success Criteria:**
 1. Waypoints saved to YAML with timestamps and coordinates
@@ -83,11 +90,15 @@
 3. SEARCHING state triggers after 1m blind travel or confidence threshold
 4. SEARCHING recovery reacquires markers within 30 seconds
 5. Pre-pointing smooths transitions between waypoints
+6. Safe Mode triggers emergency brake on 500ms odom silence
 
 **Notes:**
 - 0→1→2→1→0 loop requires reliable waypoint memory
 - Blind navigation safety: Safe Mode still active during dead reckoning
 - Pre-pointing improves patrol smoothness
+- Wave 1 (03-01): Waypoint database - pure Python, no dependencies
+- Wave 2 (03-02): Mission manager - depends on waypoint database
+- Wave 3 (03-03): Integration - launch file depends on all nodes
 
 ### Phase 4: Fire Detection
 **Goal:** Deploy YOLOv8 inference with bandwidth optimization and false positive suppression
@@ -161,4 +172,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after Phase 2 planning - 3 plans created in 2 waves*
+*Last updated: 2026-03-14 after Phase 3 planning - 3 plans created in 3 waves*

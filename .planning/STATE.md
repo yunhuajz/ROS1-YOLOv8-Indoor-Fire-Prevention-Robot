@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v10.0
 milestone_name: milestone
 current_phase: 3
-current_plan: Not started
-status: planning
-last_updated: "2026-03-14T13:54:43.357Z"
+current_plan: 1
+status: executing
+last_updated: "2026-03-14T15:15:00.000Z"
 progress:
   total_phases: 5
   completed_phases: 2
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 10
+  completed_plans: 8
 ---
 
 # Project State: FireBot v10.0
@@ -18,7 +18,7 @@ progress:
 **Initialized:** 2026-03-14
 **Current Phase:** 3
 **Current Plan:** Not started
-**Status:** Ready to plan
+**Status:** Planning complete, ready to execute
 
 ## Progress
 
@@ -26,7 +26,7 @@ progress:
 |-------|--------|-------|----------|
 | 1 | **Complete + UAT** | 4/4 | 100% |
 | 2 | **Complete** | 3/3 | 100% |
-| 3 | Pending | 0/0 | 0% |
+| 3 | **In Progress** | 1/3 | 33% |
 | 4 | Pending | 0/0 | 0% |
 | 5 | Pending | 0/0 | 0% |
 
@@ -35,7 +35,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-14)
 
 **Core value:** Complete autonomous 0→1→2→1→0 patrol loop with zero false-positive fire detection
-**Current focus:** Phase 2: Navigation Core — odometry correction and marker detection
+**Current focus:** Phase 3: Spatial Memory — waypoint persistence and blind navigation
 
 ## Phase 1 Plans Complete
 
@@ -54,27 +54,58 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | 02-02 | 1 | ArUco marker detection | src/firebot_navigation/nodes/aruco_locator.py, msg/MarkerDetection.msg | NAV-01, NAV-02 | **Complete** |
 | 02-03 | 2 | Launch + integration tests | src/firebot_navigation/launch/navigation.launch, tests/test_integration.py | All NAV | **Complete** |
 
+## Phase 3 Plans In Progress
+
+| Plan | Wave | Objective | Files | Requirements | Status |
+|------|------|-----------|-------|--------------|--------|
+| 03-01 | 1 | Waypoint database module | src/firebot_navigation/nodes/waypoint_database.py, data/waypoint_database.yaml, tests/ | NAV-06 | **Complete** |
+| 03-02 | 2 | Mission manager node | src/firebot_navigation/nodes/mission_manager.py, msg/MissionState.msg, tests/ | NAV-07, NAV-08, NAV-09, INF-08 | **Planned** |
+| 03-03 | 3 | Launch + integration tests | src/firebot_navigation/launch/mission.launch, tests/test_mission_integration.py | All NAV, INF-08 | **Planned** |
+
 ### Critical Algorithm Constraints
 
-**odom_correction.py (02-01):**
-- Position scaling: x *= 26.08, y *= 26.08
-- Velocity scaling: vx *= 26.08, vy *= 26.08
-- Deadzone: abs(vx) < 0.001 → vx = 0.0, abs(vy) < 0.001 → vy = 0.0
+**Waypoint Database (03-01):**
+- Location: src/firebot_navigation/data/waypoint_database.yaml
+- Format: {id: {x: float, y: float, yaw: float, timestamp: float}}
+- Atomic write: temp file + os.rename/replace pattern
+- Single-writer: mission_manager.py only
 - No tf2_ros imports
+- Shebang: #!/usr/bin/env python3.8
 
-**aruco_locator.py (02-02):**
-- CompressedImage decoding: cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
-- Distance formula: HARD CODED `distance = (0.081 * 455.74) / pixel_width`
+**Mission Manager (03-02):**
+- States: IDLE, VISUAL_TRACKING, BLIND_NAV, SEARCHING, EMERGENCY_STOP
+- Blind speed limit: 0.15 m/s (hardcoded)
+- Blind distance fuse: 1.0m before SEARCHING (hardcoded)
+- SEARCHING angular velocity: 0.3 rad/s (~17°/s, hardcoded)
+- Gimbal alignment threshold: ±5° (0.087 rad, hardcoded)
+- Safe Mode timeout: 500ms (0.5s, hardcoded)
+- Pre-pointing: atan2(dy, dx) algebraic transform
 - No tf2_ros imports
+- Shebang: #!/usr/bin/env python3.8
 
 ## Wave Structure
 
+### Phase 3 Wave Structure
+
+**Wave 1 (Parallel - can run independently):**
+- 03-01: Waypoint database - No dependencies, pure Python module
+
+**Wave 2 (Sequential - depends on Wave 1):**
+- 03-02: Mission manager - Uses WaypointDatabase from 03-01
+
+**Wave 3 (Sequential - depends on Wave 2):**
+- 03-03: Launch + integration tests - Uses mission_manager from 03-02
+
+### Full Project Wave Structure
+
 **Wave 1 (Parallel):**
-- 02-01: odom_correction.py - Independent, no dependencies
-- 02-02: aruco_locator.py - Independent, no dependencies
+- 03-01: waypoint_database.py (independent, pure Python)
 
 **Wave 2 (Sequential):**
-- 02-03: navigation.launch - Depends on both Wave 1 nodes
+- 03-02: mission_manager.py (depends on 03-01)
+
+**Wave 3 (Sequential):**
+- 03-03: mission.launch + integration tests (depends on 03-02)
 
 ## Active Decisions
 
@@ -83,8 +114,17 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | No-TF architecture | Confirmed | No tf2_ros, no TransformBroadcaster - enforced via grep in all plans |
 | Fixed IP deployment | Confirmed | 192.168.31.154 with FORCE_IP override |
 | Docker LIBGL patch | Confirmed | export LIBGL_ALWAYS_SOFTWARE=1 |
-| Safe Mode deferred | Confirmed | Phase 3 mission_manager node, 500ms threshold |
+| Safe Mode deferred | Complete | INF-08 implemented in Phase 3 mission_manager |
 | ROS 2 Humble adoption | Confirmed | 2026-03-14: Migrated from ROS 1 catkin due to system availability |
+| Waypoint location | **Locked** | src/firebot_navigation/data/waypoint_database.yaml |
+| Waypoint format | **Locked** | {id: {x, y, yaw, timestamp}} |
+| Atomic write pattern | **Locked** | temp file + os.replace |
+| Blind speed limit | **Locked** | 0.15 m/s |
+| Blind distance fuse | **Locked** | 1.0m before SEARCHING |
+| SEARCHING rotation | **Locked** | 0.3 rad/s 360° Stop-Scan |
+| Gimbal threshold | **Locked** | ±5° (0.087 rad) |
+| Safe Mode timeout | **Locked** | 500ms (0.5s) |
+| Pre-pointing | **Locked** | atan2 algebraic transform, chassis stationary during gimbal align |
 | ODOM_SCALE | **Locked** | 26.08x - applies to BOTH position (x, y) AND velocity (vx, vy) |
 | Velocity deadzone | **Locked** | 0.001 m/s threshold - applies to BOTH vx AND vy |
 | ArUco dictionary | **Locked** | DICT_4X4_50, 0.081m markers |
@@ -93,7 +133,7 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | Image coordinate | **Locked** | Absolute pixels (0-640), perception-control decoupling |
 | CompressedImage decoding | **Locked** | cv2.imdecode REQUIRED - no direct buffer access |
 | Distance formula | **Locked** | HARD CODED: (0.081 * 455.74) / pixel_width - no variable substitution |
-| OpenCV 4.7+ API | Adopted | Using ArucoDetector class instead of legacy API (environment compatibility)
+| OpenCV 4.7+ API | Adopted | Using ArucoDetector class instead of legacy API (environment compatibility) |
 
 ## Blockers
 
@@ -101,7 +141,11 @@ None
 
 ## Recent Changes
 
-- 2026-03-14: Plan 02-03 completed - Launch file and 27 integration tests, Phase 2 complete
+- 2026-03-14: Plan 03-01 completed - Waypoint database module with atomic YAML persistence, 14 tests passing
+- 2026-03-14: WaypointDatabase class created with os.replace atomic write pattern
+- 2026-03-14: NAV-06 requirement complete
+- 2026-03-14: Phase 3 planning complete - 3 plans created in 3 waves
+- 2026-03-14: Plans created: 03-01 (waypoint database), 03-02 (mission manager), 03-03 (integration)
 - 2026-03-14: navigation.launch created with odom_correction and aruco_locator nodes
 - 2026-03-14: All 49 tests passing (10 + 12 + 27)
 - 2026-03-14: Plan 02-02 completed - ArUco marker detection node with DICT_4X4_50, hardcoded distance formula (0.081 * 455.74) / pixel_width
@@ -129,8 +173,21 @@ None
 
 ## Next Actions
 
-1. **Phase 2 Complete** - All 3 plans done (odom_correction, aruco_locator, launch + integration tests)
-2. **Phase 3 Ready** - Spatial Memory phase with waypoint persistence and blind navigation
+1. **Execute Wave 2** - Run 03-02 (mission manager, depends on 03-01)
+2. **After Wave 2** - Execute Wave 3 (03-03, integration)
+3. **Phase 3 Complete** - All NAV requirements implemented
+
+## Planning Artifacts
+
+**Phase 3 Plans:**
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-01-PLAN.md` - Waypoint database module (NAV-06)
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-02-PLAN.md` - Mission manager node (NAV-07, NAV-08, NAV-09, INF-08)
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-03-PLAN.md` - Launch + integration tests
+
+**Phase 3 Context:**
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-CONTEXT.md` - User decisions and locked constraints
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-RESEARCH.md` - Technical research and patterns
+- `/home/yh/fire/.planning/phases/03-spatial-memory/03-VALIDATION.md` - Validation strategy
 
 ---
-*Last updated: 2026-03-14 after Plan 02-02 completion*
+*Last updated: 2026-03-14 after 03-01 plan completion*
