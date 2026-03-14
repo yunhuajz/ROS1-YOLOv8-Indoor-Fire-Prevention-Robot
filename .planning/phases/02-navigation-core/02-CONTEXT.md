@@ -15,10 +15,12 @@ Build navigation core with two ROS nodes: odom_correction.py (applies 26.08x sca
 
 ### Odometry Correction (odom_correction.py)
 - **Scale factor**: ODOM_SCALE = 26.08 (linear compensation for physical scale recalibration)
-- **Velocity deadzone**: abs(v) < 0.001 m/s → force to 0 (prevent静止漂移)
+  - Applies to BOTH position (x, y) AND velocity (vx, vy)
+- **Velocity deadzone**: abs(vx) < 0.001 m/s AND abs(vy) < 0.001 m/s → force BOTH to 0 (prevent静止漂移)
 - **Input topic**: /odom (Transbot chassis standard output)
 - **Output topic**: /firebot/odom_corrected (nav_msgs/Odometry)
 - **Architecture**: Middleware pattern — subscribe, transform, publish
+- **No-TF**: No tf2_ros imports
 
 ### ArUco Marker Detection (aruco_locator.py)
 - **Dictionary**: DICT_4X4_50 (optimized for 0.081m physical markers, better远距离识别率 under compression)
@@ -26,8 +28,10 @@ Build navigation core with two ROS nodes: odom_correction.py (applies 26.08x sca
 - **Corner refinement**: CORNER_REFINE_SUBPIX (亚像素级精化 for stable distance estimation)
 - **Focal length**: fx = 455.74 (calibration constant for monocular distance)
 - **Image source**: /usb_cam/image_raw/compressed (bandwidth optimization)
-- **Image decoding**: cv2.imdecode (compressed stream processing)
+- **Image decoding**: cv2.imdecode REQUIRED — `cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)`
+- **Distance formula**: HARD CODED — `distance = (0.081 * 455.74) / perceived_width_pixels`
 - **Output metrics**: marker_id, marker_dist (meters), marker_center_x (pixels)
+- **No-TF**: No coordinate transforms in this node
 
 ### Coordinate System
 - **marker_center_x**: Image absolute pixel coordinate (0 at left, 640 at right for VGA)
@@ -36,8 +40,10 @@ Build navigation core with two ROS nodes: odom_correction.py (applies 26.08x sca
 
 ### No-TF Architecture
 - **Constraint**: No tf2_ros library imports (avoid Python 2/3 binary conflicts)
+- **Also forbidden**: tf.TransformBroadcaster, tf.TransformListener, any tf imports
 - **Transform method**: Algebraic projection in downstream nodes
 - **Robot-to-camera offset**: Deferred to control logic (Phase 3)
+- **Verification**: grep -r "tf2_ros\|TransformBroadcaster" src/firebot_navigation/nodes/ must return nothing
 
 ### Environment
 - **Shebang**: `#!/usr/bin/env python3.8` (strict enforcement)
@@ -61,6 +67,10 @@ Build navigation core with two ROS nodes: odom_correction.py (applies 26.08x sca
 - "亚像素级角点检测 required for precise distance estimation with fx=455.74"
 - "感知与控制解耦 — locator 只输出原始感知数据，控制逻辑处理偏差"
 - "odom_correction as middleware — transparent transformation pipeline"
+- "Hardcoded distance formula: (0.081 * 455.74) / pixel_width — no variable substitution"
+- "cv2.imdecode REQUIRED for CompressedImage — cannot use msg.data directly"
+- "Scale 26.08 applies to BOTH position (x, y) AND velocity (vx, vy)"
+- "Deadzone 0.001 m/s applies to BOTH vx AND vy components"
 
 </specifics>
 

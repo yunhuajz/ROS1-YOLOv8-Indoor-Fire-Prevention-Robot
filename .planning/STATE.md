@@ -39,6 +39,19 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | 02-02 | 1 | ArUco marker detection | src/firebot_navigation/nodes/aruco_locator.py, msg/MarkerDetection.msg | NAV-01, NAV-02 | **Planned** |
 | 02-03 | 2 | Launch + integration tests | src/firebot_navigation/launch/navigation.launch, tests/test_integration.py | All NAV | **Planned** |
 
+### Critical Algorithm Constraints
+
+**odom_correction.py (02-01):**
+- Position scaling: x *= 26.08, y *= 26.08
+- Velocity scaling: vx *= 26.08, vy *= 26.08
+- Deadzone: abs(vx) < 0.001 → vx = 0.0, abs(vy) < 0.001 → vy = 0.0
+- No tf2_ros imports
+
+**aruco_locator.py (02-02):**
+- CompressedImage decoding: cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
+- Distance formula: HARD CODED `distance = (0.081 * 455.74) / pixel_width`
+- No tf2_ros imports
+
 ## Wave Structure
 
 **Wave 1 (Parallel):**
@@ -52,17 +65,19 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 
 | Decision | Status | Notes |
 |----------|--------|-------|
-| No-TF architecture | Confirmed | Avoid Python 2/3 binary conflicts |
+| No-TF architecture | Confirmed | No tf2_ros, no TransformBroadcaster - enforced via grep in all plans |
 | Fixed IP deployment | Confirmed | 192.168.31.154 with FORCE_IP override |
 | Docker LIBGL patch | Confirmed | export LIBGL_ALWAYS_SOFTWARE=1 |
 | Safe Mode deferred | Confirmed | Phase 3 mission_manager node, 500ms threshold |
 | ROS 2 Humble adoption | Confirmed | 2026-03-14: Migrated from ROS 1 catkin due to system availability |
-| ODOM_SCALE | **Locked** | 26.08x linear compensation |
-| Velocity deadzone | **Locked** | 0.001 m/s threshold |
+| ODOM_SCALE | **Locked** | 26.08x - applies to BOTH position (x, y) AND velocity (vx, vy) |
+| Velocity deadzone | **Locked** | 0.001 m/s threshold - applies to BOTH vx AND vy |
 | ArUco dictionary | **Locked** | DICT_4X4_50, 0.081m markers |
 | Corner refinement | **Locked** | CORNER_REFINE_SUBPIX |
 | Focal length | **Locked** | fx = 455.74 |
 | Image coordinate | **Locked** | Absolute pixels (0-640), perception-control decoupling |
+| CompressedImage decoding | **Locked** | cv2.imdecode REQUIRED - no direct buffer access |
+| Distance formula | **Locked** | HARD CODED: (0.081 * 455.74) / pixel_width - no variable substitution |
 
 ## Blockers
 
@@ -70,6 +85,11 @@ None
 
 ## Recent Changes
 
+- 2026-03-14: Phase 2 plans updated with strict algorithm constraints
+- 2026-03-14: Added No-TF verification: grep "tf2_ros\|TransformBroadcaster" must return nothing
+- 2026-03-14: Added cv2.imdecode requirement for CompressedImage
+- 2026-03-14: Added hardcoded distance formula: (0.081 * 455.74) / pixel_width
+- 2026-03-14: Added velocity scaling requirement: BOTH vx and vy scaled by 26.08
 - 2026-03-14: Phase 2 planning complete - 3 plans in 2 waves
 - 2026-03-14: Plan 01-04 completed - Safe Mode architecture documentation with README
 - 2026-03-14: Plan 01-03 completed - Commander script with Safe Mode reference
@@ -85,6 +105,11 @@ None
 
 1. **Phase 2 Ready for Execution** - Run `/gsd:execute-phase 2` to begin implementation
 2. Start with Wave 1 (Plans 02-01 and 02-02 can run in parallel)
+3. **Execution will enforce algorithm constraints:**
+   - grep checks for tf2_ros and TransformBroadcaster (must return nothing)
+   - grep checks for cv2.imdecode in aruco_locator.py
+   - grep checks for hardcoded (0.081 * 455.74) distance formula
+   - grep checks for velocity scaling (vx *= 26.08, vy *= 26.08)
 
 ---
 *Last updated: 2026-03-14 after Phase 2 planning*
