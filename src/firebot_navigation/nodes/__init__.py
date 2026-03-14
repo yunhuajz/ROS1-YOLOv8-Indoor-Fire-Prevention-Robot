@@ -1,0 +1,1 @@
+# FireBot navigation nodes package
