@@ -7,14 +7,14 @@
 
 ### INF - Infrastructure
 
-- [ ] **INF-01**: IP auto-detection via `hostname -I | awk '{print $1}'` with FORCE_IP override
-- [ ] **INF-02**: Pre-flight connectivity check via `nc -zv 192.168.31.154 11311` with error handling
-- [ ] **INF-03**: Time synchronization via SSH to robot: `ssh pi@192.168.31.154 "sudo date -s '$(date)'"`
-- [ ] **INF-04**: Environment export (ROS_MASTER_URI, ROS_IP) in commander script
-- [ ] **INF-05**: Catkin workspace with message_generation for FireResult.msg
-- [ ] **INF-06**: firebot_commander.sh with --fast/-f flag to skip compilation
-- [ ] **INF-07**: Docker LIBGL_ALWAYS_SOFTWARE=1 export for GUI tools
-- [ ] **INF-08**: Safe Mode trigger on communication loss (immediate stop)
+- [x] **INF-01**: IP auto-detection via `hostname -I | awk '{print $1}'` with FORCE_IP override
+- [x] **INF-02**: Pre-flight connectivity check via `nc -zv 192.168.31.154 11311` with error handling
+- [x] **INF-03**: Time synchronization via SSH to robot: `ssh pi@192.168.31.154 "sudo date -s '$(date)'"`
+- [x] **INF-04**: Environment export (ROS_MASTER_URI, ROS_IP) in commander script
+- [x] **INF-05**: Catkin workspace with message_generation for FireResult.msg
+- [x] **INF-06**: firebot_commander.sh with --fast/-f flag to skip compilation
+- [x] **INF-07**: Docker LIBGL_ALWAYS_SOFTWARE=1 export for GUI tools
+- [ ] **INF-08**: Safe Mode trigger on communication loss (immediate stop) [Deferred to Phase 3]
 
 ### NAV - Navigation
 
@@ -68,14 +68,14 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| INF-01 | Phase 1 | Pending |
-| INF-02 | Phase 1 | Pending |
-| INF-03 | Phase 1 | Pending |
-| INF-04 | Phase 1 | Pending |
-| INF-05 | Phase 1 | Pending |
-| INF-06 | Phase 1 | Pending |
-| INF-07 | Phase 1 | Pending |
-| INF-08 | Phase 1 | Pending |
+| INF-01 | Phase 1 | Complete |
+| INF-02 | Phase 1 | Complete |
+| INF-03 | Phase 1 | Complete |
+| INF-04 | Phase 1 | Complete |
+| INF-05 | Phase 1 | Complete |
+| INF-06 | Phase 1 | Complete |
+| INF-07 | Phase 1 | Complete |
+| INF-08 | Phase 1 | Deferred to Phase 3 |
 | NAV-01 | Phase 2 | Pending |
 | NAV-02 | Phase 2 | Pending |
 | NAV-03 | Phase 2 | Pending |
@@ -104,4 +104,4 @@
 
 ---
 *Requirements defined: 2026-03-14*
-*Last updated: 2026-03-14 after initial definition*
+*Last updated: 2026-03-14 after Plan 01-04 completion - Phase 1 INF requirements complete, INF-08 deferred to Phase 3*

@@ -23,10 +23,10 @@
 **Plans:** 4 plans in 3 waves
 
 **Plan list:**
-- [ ] 01-01-PLAN.md — Create ROS message package (FireResult.msg)
-- [ ] 01-02-PLAN.md — Create utility library and Docker configuration
-- [ ] 01-03-PLAN.md — Create commander script with --fast flag
-- [ ] 01-04-PLAN.md — Document Safe Mode architecture (deferred to Phase 3)
+- [x] 01-01-PLAN.md — Create ROS message package (FireResult.msg)
+- [x] 01-02-PLAN.md — Create utility library and Docker configuration
+- [x] 01-03-PLAN.md — Create commander script with --fast flag
+- [x] 01-04-PLAN.md — Document Safe Mode architecture (deferred to Phase 3)
 
 **Success Criteria:**
 1. `./firebot_commander.sh` successfully detects local IP (auto or FORCE_IP override)
@@ -152,4 +152,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after phase planning*
+*Last updated: 2026-03-14 after Plan 01-04 completion - Phase 1 Wave 3 complete*
