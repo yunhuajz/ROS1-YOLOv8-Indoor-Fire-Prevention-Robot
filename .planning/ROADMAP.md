@@ -1,0 +1,144 @@
+# Roadmap: FireBot v10.0
+
+**Created:** 2026-03-14
+**Core Value:** Autonomous 0→1→2→1→0 patrol loop with zero false-positive fire detection
+
+## Phase Overview
+
+| # | Phase | Goal | Requirements | Success Criteria |
+|---|-------|------|--------------|------------------|
+| 1 | Infrastructure | Robust distributed compute foundation | INF-01 to INF-08 | Network auto-config, Safe Mode, commander script working |
+| 2 | Navigation Core | Basic movement and odometry | NAV-01 to NAV-05 | Robot moves accurately, odometry compensated |
+| 3 | Spatial Memory | Waypoints and blind navigation | NAV-06 to NAV-09 | Waypoint persistence, blind nav, SEARCHING recovery |
+| 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
+| 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
+
+## Phase Details
+
+### Phase 1: Infrastructure
+**Goal:** Establish robust distributed compute foundation with automatic network discovery and safety mechanisms
+
+**Requirements:** INF-01, INF-02, INF-03, INF-04, INF-05, INF-06, INF-07, INF-08
+
+**Success Criteria:**
+1. `./firebot_commander.sh` successfully detects local IP (auto or FORCE_IP override)
+2. Pre-flight check fails gracefully with clear error if robot master unreachable
+3. Time sync function executes without SSH authentication prompts (key-based)
+4. ROS environment correctly exported (MASTER_URI, ROS_IP)
+5. Catkin workspace builds FireResult.msg successfully
+6. `--fast` flag skips compilation when requested
+7. `LIBGL_ALWAYS_SOFTWARE=1` prevents GUI crashes in Docker
+8. Safe Mode triggers within 500ms of communication loss
+
+**Notes:**
+- Critical path: All subsequent phases depend on this infrastructure
+- Risk: SSH key setup for time sync must be documented
+- Docker rendering is common pain point — LIBGL export essential
+
+### Phase 2: Navigation Core
+**Goal:** Enable accurate robot movement with compensated odometry and marker detection
+
+**Requirements:** NAV-01, NAV-02, NAV-03, NAV-04, NAV-05
+
+**Success Criteria:**
+1. ArUco markers detected at 10+ Hz with accurate corner positions
+2. Monocular distance estimation achieves <5% error at 1-3m range
+3. No-TF odometry subscriber receives and parses /firebot/odom_corrected
+4. 26.08x compensation produces metrically accurate positions
+5. Velocity deadzone eliminates jitter at low speeds
+
+**Notes:**
+- fx=455.74 calibration parameter critical for distance accuracy
+- No-TF approach avoids Python 2/3 conflicts
+- Test with measured ground truth for compensation validation
+
+### Phase 3: Spatial Memory
+**Goal:** Implement waypoint persistence and resilient navigation with blind recovery
+
+**Requirements:** NAV-06, NAV-07, NAV-08, NAV-09
+
+**Success Criteria:**
+1. Waypoints saved to YAML with timestamps and coordinates
+2. Robot dead-reckons 0.5-1m without markers while maintaining <10% position error
+3. SEARCHING state triggers after 1m blind travel or confidence threshold
+4. SEARCHING recovery reacquires markers within 30 seconds
+5. Pre-pointing smooths transitions between waypoints
+
+**Notes:**
+- 0→1→2→1→0 loop requires reliable waypoint memory
+- Blind navigation safety: Safe Mode still active during dead reckoning
+- Pre-pointing improves patrol smoothness
+
+### Phase 4: Fire Detection
+**Goal:** Deploy YOLOv8 inference with bandwidth optimization and false positive suppression
+
+**Requirements:** DET-01, DET-02, DET-03, DET-04, DET-05
+
+**Success Criteria:**
+1. YOLOv8 inference runs at 15+ FPS on RTX 3060
+2. 5-frame sliding window reduces false positives to <1%
+3. FireResult.msg published with compressed JPEG payload
+4. Confidence threshold configurable via parameter
+5. Bandwidth utilization stays below 10 MB/s average
+
+**Notes:**
+- RTX 3060 on laptop handles all inference
+- JPEG compression critical for Wi-Fi bandwidth
+- 5-frame window balances latency vs accuracy
+
+### Phase 5: Web Dashboard
+**Goal:** Real-time monitoring and post-mission academic reporting
+
+**Requirements:** WEB-01, WEB-02, WEB-03, WEB-04, WEB-05, WEB-06
+
+**Success Criteria:**
+1. Flask dashboard accessible at http://localhost:5000
+2. Pose coordinates update at 5+ Hz
+3. Inference FPS and bandwidth displayed in real-time
+4. Academic report auto-generated with charts (latency, drift, confidence curves)
+5. Waypoint visualization overlays YAML data on map
+
+**Notes:**
+- Dashboard serves dual purpose: operations + research validation
+- Academic reports essential for proving system efficacy
+- Consider ROS web bridge or direct topic subscription
+
+## Success Criteria Summary
+
+**Phase 1 (Infrastructure):**
+- Commander script auto-configures network
+- Safe Mode triggers on comm loss
+- Docker GUI tools stable
+
+**Phase 2 (Navigation Core):**
+- Marker detection accurate
+- Odometry compensated and stable
+
+**Phase 3 (Spatial Memory):**
+- Waypoints persist across restarts
+- Blind nav + SEARCHING recovery reliable
+
+**Phase 4 (Fire Detection):**
+- YOLOv8 real-time inference
+- <1% false positive rate
+
+**Phase 5 (Web Dashboard):**
+- Real-time monitoring functional
+- Academic reports auto-generated
+
+## Dependency Graph
+
+```
+Phase 1 (Infrastructure)
+    ↓
+Phase 2 (Navigation Core)
+    ↓
+Phase 3 (Spatial Memory)
+    ↓
+Phase 4 (Fire Detection) ← Phase 1
+    ↓
+Phase 5 (Web Dashboard) ← Phase 3, Phase 4
+```
+
+---
+*Last updated: 2026-03-14 after initialization*
