@@ -108,17 +108,31 @@
 
 **Requirements:** DET-01, DET-02, DET-03, DET-04, DET-05
 
+**Plans:** 3 plans in 3 waves
+
+**Plan list:**
+- [ ] 04-01-PLAN.md — Create fire_detector.py node (YOLOv8 FP16, sliding window filter)
+- [ ] 04-02-PLAN.md — Create unit and integration tests
+- [ ] 04-03-PLAN.md — Create perception.launch and configuration
+
 **Success Criteria:**
-1. YOLOv8 inference runs at 15+ FPS on RTX 3060
-2. 5-frame sliding window reduces false positives to <1%
-3. FireResult.msg published with compressed JPEG payload
-4. Confidence threshold configurable via parameter
-5. Bandwidth utilization stays below 10 MB/s average
+1. YOLOv8 inference runs at 15+ FPS on RTX 3060 with FP16 (DET-01)
+2. 5-frame sliding window with 3/5 threshold reduces false positives to <1% (DET-02)
+3. FireResult.msg includes inference_latency field for dashboard (DET-03)
+4. 0.5 confidence threshold locked and enforced (DET-04)
+5. CompressedImage input with cv2.imdecode (DET-05)
+6. **All tests passing** (target: 15+ tests)
+7. **perception.launch launches complete fire detection stack**
 
 **Notes:**
-- RTX 3060 on laptop handles all inference
-- JPEG compression critical for Wi-Fi bandwidth
-- 5-frame window balances latency vs accuracy
+- Wave 1 (04-01): fire_detector.py - package, message extension, YOLOv8 node
+- Wave 2 (04-02): Tests - unit tests (sliding window, constants, No-TF), integration tests
+- Wave 3 (04-03): Launch file - perception.launch with model path parameter
+- RTX 3060 on laptop handles all inference (device=0, half=True)
+- Strict Python 3.8 shebang isolation from ROS Melodic Python 2.7
+- No-TF architecture: algebraic transforms only (fire_x = robot_x + dist * cos(robot_yaw + pan_offset))
+- cv2.imdecode REQUIRED pattern from aruco_locator.py
+- Locked constants: 0.5 threshold, 640x640 resolution, 5-frame window
 
 ### Phase 5: Web Dashboard
 **Goal:** Real-time monitoring and post-mission academic reporting
@@ -175,4 +189,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after Phase 3 completion - All 116 tests passing, mission.launch created*
+*Last updated: 2026-03-15 after Phase 4 planning - 3 plans created*
