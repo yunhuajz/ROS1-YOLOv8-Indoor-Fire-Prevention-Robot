@@ -1,16 +1,16 @@
 # Project State: FireBot v10.0
 
 **Initialized:** 2026-03-14
-**Current Phase:** 1 (Infrastructure)
-**Current Plan:** 4 of 4
-**Status:** **Phase 1 Complete**
+**Current Phase:** 2 (Navigation Core)
+**Current Plan:** 0 of 2
+**Status:** **Phase 2 Context Gathered**
 
 ## Progress
 
 | Phase | Status | Plans | Progress |
 |-------|--------|-------|----------|
-| 1 | **Complete** | 4/4 | 100% |
-| 2 | Pending | 0/0 | 0% |
+| 1 | **Complete + UAT** | 4/4 | 100% |
+| 2 | **Context Gathered** | 0/2 | 0% |
 | 3 | Pending | 0/0 | 0% |
 | 4 | Pending | 0/0 | 0% |
 | 5 | Pending | 0/0 | 0% |
@@ -40,6 +40,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | Docker LIBGL patch | Confirmed | export LIBGL_ALWAYS_SOFTWARE=1 |
 | Safe Mode deferred | Confirmed | Phase 3 mission_manager node, 500ms threshold |
 | ROS 2 Humble adoption | Confirmed | 2026-03-14: Migrated from ROS 1 catkin due to system availability |
+| ODOM_SCALE | **Locked** | 26.08x linear compensation |
+| Velocity deadzone | **Locked** | 0.001 m/s threshold |
+| ArUco dictionary | **Locked** | DICT_4X4_50, 0.081m markers |
+| Corner refinement | **Locked** | CORNER_REFINE_SUBPIX |
+| Focal length | **Locked** | fx = 455.74 |
+| Image coordinate | **Locked** | Absolute pixels (0-640), perception-control decoupling |
 
 ## Blockers
 
@@ -59,8 +65,8 @@ None
 
 ## Next Actions
 
-1. **Phase 1 Complete** - Infrastructure foundation ready
-2. Run `/gsd:plan-phase 2` to begin Navigation Core phase
+1. **Phase 2 Context Complete** - Navigation Core decisions locked
+2. Run `/gsd:plan-phase 2` to create implementation plans
 
 ---
-*Last updated: 2026-03-14 after Plan 01-04 completion*
+*Last updated: 2026-03-14 after Phase 2 context gathering*
