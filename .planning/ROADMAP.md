@@ -51,6 +51,13 @@
 
 **Requirements:** NAV-01, NAV-02, NAV-03, NAV-04, NAV-05
 
+**Plans:** 3 plans in 2 waves
+
+**Plan list:**
+- [ ] 02-01-PLAN.md — Create odometry correction node (26.08x scale + deadzone)
+- [ ] 02-02-PLAN.md — Create ArUco marker detection node (distance estimation)
+- [ ] 02-03-PLAN.md — Create launch file and integration tests
+
 **Success Criteria:**
 1. ArUco markers detected at 10+ Hz with accurate corner positions
 2. Monocular distance estimation achieves <5% error at 1-3m range
@@ -62,6 +69,8 @@
 - fx=455.74 calibration parameter critical for distance accuracy
 - No-TF approach avoids Python 2/3 conflicts
 - Test with measured ground truth for compensation validation
+- Wave 1 (02-01, 02-02): Independent nodes - odom_correction and aruco_locator can run in parallel
+- Wave 2 (02-03): Integration - launch file depends on both nodes existing
 
 ### Phase 3: Spatial Memory
 **Goal:** Implement waypoint persistence and resilient navigation with blind recovery
@@ -152,4 +161,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-14 after Plan 01-04 completion - Phase 1 Wave 3 complete*
+*Last updated: 2026-03-14 after Phase 2 planning - 3 plans created in 2 waves*
