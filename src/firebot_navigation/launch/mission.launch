@@ -1,0 +1,45 @@
+<launch>
+  <!-- FireBot Mission Launch File - Phase 3 Spatial Memory -->
+  <!-- Launches complete navigation stack: odom_correction, aruco_locator, mission_manager -->
+
+  <!-- Topic Dependencies:
+       Requires: /odom (from robot base odometry)
+       Requires: /usb_cam/image_raw/compressed (from camera driver)
+       Provides: /firebot/odom_corrected (to mission_manager)
+       Provides: /firebot/marker_detection (to mission_manager)
+       Provides: /firebot/cmd_vel (to robot base controller)
+       Provides: /firebot/gimbal_cmd (to gimbal controller)
+       Provides: /firebot/mission_status (mission state reporting)
+  -->
+
+  <!-- Odometry Correction Node (Phase 2) -->
+  <!-- Scales position (x,y) and velocity (vx,vy) by 26.08 -->
+  <!-- Applies 0.001 m/s deadzone to vx and vy -->
+  <node name="odom_correction" pkg="firebot_navigation" type="odom_correction.py" output="screen" respawn="true">
+    <param name="scale" value="26.08" />
+    <param name="deadzone" value="0.001" />
+  </node>
+
+  <!-- ArUco Marker Locator Node (Phase 2) -->
+  <!-- Uses cv2.imdecode for CompressedImage -->
+  <!-- Distance formula: (0.081 * 455.74) / pixel_width -->
+  <node name="aruco_locator" pkg="firebot_navigation" type="aruco_locator.py" output="screen" respawn="true">
+    <param name="marker_size" value="0.081" />
+    <param name="fx" value="455.74" />
+  </node>
+
+  <!-- Mission Manager Node (Phase 3) -->
+  <!-- Central navigation intelligence with state machine -->
+  <!-- States: IDLE -> VISUAL_TRACKING -> BLIND_NAV -> SEARCHING -->
+  <!-- Safe Mode: 500ms watchdog on /firebot/odom_corrected -->
+  <node name="mission_manager" pkg="firebot_navigation" type="mission_manager.py" output="screen" respawn="false">
+    <!-- Data directory for waypoint_database.yaml -->
+    <param name="data_dir" value="$(find firebot_navigation)/data" />
+  </node>
+
+  <!-- Parameter: Initial waypoint database file -->
+  <!-- If file exists, waypoints will be loaded automatically by mission_manager -->
+  <arg name="waypoint_db_path" default="$(find firebot_navigation)/data/waypoint_database.yaml"
+       doc="Path to waypoint database YAML file" />
+
+</launch>
