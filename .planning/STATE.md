@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v10.0
 milestone_name: milestone
 current_phase: 4
-current_plan: Not started
-status: planning
-last_updated: "2026-03-14T15:54:59.788Z"
+current_plan: Planning complete
+status: ready_to_execute
+last_updated: "2026-03-15T08:50:00.000Z"
 progress:
   total_phases: 5
   completed_phases: 3
-  total_plans: 10
+  total_plans: 13
   completed_plans: 10
 ---
 
@@ -17,8 +17,8 @@ progress:
 
 **Initialized:** 2026-03-14
 **Current Phase:** 4
-**Current Plan:** Not started
-**Status:** Ready to plan
+**Current Plan:** 04-01 Complete
+**Status:** In Progress
 
 ## Progress
 
@@ -27,7 +27,7 @@ progress:
 | 1 | **Complete + UAT** | 4/4 | 100% |
 | 2 | **Complete** | 3/3 | 100% |
 | 3 | **Complete** | 3/3 | 100% |
-| 4 | Pending | 0/0 | 0% |
+| 4 | **In Progress** | 1/3 | 33% |
 | 5 | Pending | 0/0 | 0% |
 
 ## Project Reference
@@ -107,6 +107,15 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 
 **Total Tests: 116 (all passing)**
 
+**Phase 4 04-01:** YOLOv8 fire detector node complete
+- FireResult.msg extended with inference_latency field
+- firebot_perception package structure created
+- fire_detector.py with YOLOv8 FP16, sliding window, No-TF spatial anchoring
+- Model placeholder at data/models/fire_best.pt
+- Commits: a6faef4, d91594e, 78139cc, eb71047
+
+## Test Summary
+
 | Test File | Tests | Description |
 |-----------|-------|-------------|
 | test_waypoint_database.py | 14 | NAV-06: Atomic persistence |
@@ -144,6 +153,14 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 | CompressedImage decoding | **Locked** | cv2.imdecode REQUIRED - no direct buffer access |
 | Distance formula | **Locked** | HARD CODED: (0.081 * 455.74) / pixel_width - no variable substitution |
 | OpenCV 4.7+ API | Adopted | Using ArucoDetector class instead of legacy API (environment compatibility) |
+| **Phase 4 Constraints** | | |
+| YOLOv8 FP16 inference | **Locked** | half=True, 2x throughput on RTX 3060 Tensor Cores |
+| YOLO resolution | **Locked** | 640x640 fixed |
+| Confidence threshold | **Locked** | 0.5 fixed |
+| Sliding window filter | **Locked** | 5-frame FIFO, 3/5 threshold INSIDE fire_detector.py |
+| Spatial anchoring | **Locked** | No-TF algebraic: fire_x = robot_x + dist * cos(robot_yaw + pan_offset) |
+| Inference latency | **Locked** | Field in FireResult for academic dashboard |
+| Bandwidth optimization | **Locked** | No JPEG thumbnails in output |
 
 ## Blockers
 
@@ -193,12 +210,44 @@ None
 - 2026-03-14: Roadmap created (5 phases)
 - 2026-03-14: Phase 1 planning complete (4 plans in 3 waves)
 
+## Phase 4 Plans (Planning Complete)
+
+| Plan | Wave | Objective | Files | Requirements | Status |
+|------|------|-----------|-------|--------------|--------|
+| 04-01 | 1 | YOLOv8 fire detector node | src/firebot_perception/nodes/fire_detector.py, msg/FireResult.msg | DET-01, DET-02, DET-03, DET-04, DET-05 | **Complete** |
+| 04-02 | 2 | Unit and integration tests | src/firebot_perception/tests/test_fire_detector.py, test_perception_integration.py | DET-01, DET-02 | Planned |
+| 04-03 | 3 | Launch file configuration | src/firebot_perception/launch/perception.launch | All DET | Planned |
+
+### Phase 4 Critical Algorithm Constraints
+
+**Fire Detector (04-01):**
+- Shebang: `#!/usr/bin/env python3.8` (strict isolation from ROS Python 2.7)
+- No tf2_ros imports - algebraic transforms only
+- Input: `/usb_cam/image_raw/compressed` (CompressedImage)
+- Decoding: `cv2.imdecode` REQUIRED
+- YOLOv8: FP16 (`half=True`), 640x640, confidence 0.5
+- Sliding window: 5-frame FIFO with 3/5 threshold (INSIDE node)
+- Spatial anchoring: `fire_x = robot_x + dist * cos(robot_yaw + pan_offset)`
+- Output: `/firebot/detection_result` (FireResult with inference_latency)
+- Status states: SEARCHING, DETECTED, CONFIRMED, LOST
+
 ## Next Actions
 
-1. **Phase 3 Complete** - All NAV requirements implemented
-2. **Begin Phase 4** - Next major phase (pending planning)
+1. **Execute 04-02** - Unit and integration tests for fire_detector.py
+2. **Execute 04-03** - Launch file configuration
 
 ## Planning Artifacts
+
+**Phase 4 Plans:**
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-01-PLAN.md` - YOLOv8 fire detector node (DET-01 to DET-05)
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-02-PLAN.md` - Unit and integration tests
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-03-PLAN.md` - Launch file configuration
+
+**Phase 4 Context:**
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-CONTEXT.md` - User decisions and locked constraints
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-RESEARCH.md` - YOLOv8 technical research
+- `/home/yh/fire/.planning/phases/04-fire-detection/04-VALIDATION.md` - Validation strategy
+- `/home/yh/fire/.planning/phases/04-fire-detection/VERIFICATION.md` - Plan verification results (PASSED)
 
 **Phase 3 Plans:**
 - `/home/yh/fire/.planning/phases/03-spatial-memory/03-01-PLAN.md` - Waypoint database module (NAV-06)
@@ -216,4 +265,4 @@ None
 - `/home/yh/fire/.planning/phases/03-spatial-memory/03-VALIDATION.md` - Validation strategy (validated)
 
 ---
-*Last updated: 2026-03-14 after 03-03 plan completion*
+*Last updated: 2026-03-15 after Phase 4 planning completion*
