@@ -2,7 +2,7 @@
 <package format="2">
   <name>firebot_perception</name>
   <version>1.0.0</version>
-  <description>FireBot perception package with YOLOv8 fire detection</description>
+  <description>FireBot perception package with YOLOv8 fire detection and 5-frame sliding window filter</description>
 
   <maintainer email="firebot@example.com">FireBot Team</maintainer>
   <license>MIT</license>
