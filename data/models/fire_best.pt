@@ -1,0 +1,17 @@
+# YOLOv8 Fire Detection Model Placeholder
+#
+# This file should be replaced with the actual trained YOLOv8 model.
+# Model requirements:
+# - Format: PyTorch .pt file
+# - Classes: fire (single class, class_id=0)
+# - Input size: 640x640 (as configured in fire_detector.py)
+# - Training: YOLOv8n or YOLOv8s recommended for RTX 3060
+#
+# Place the actual model here as: fire_best.pt
+# The fire_detector.py node loads from: data/models/fire_best.pt
+#
+# Training command reference:
+# yolo detect train model=yolov8n.pt data=fire_dataset.yaml epochs=100 imgsz=640
+#
+# Note: This is a placeholder file for development.
+# In production deployment, replace with actual trained model weights.
