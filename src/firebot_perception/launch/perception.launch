@@ -1,0 +1,34 @@
+<launch>
+  <!-- FireBot Perception Launch File -->
+  <!-- Launches fire_detector node with YOLOv8 inference -->
+
+  <!-- Usage: roslaunch firebot_perception perception.launch -->
+  <!-- Required nodes running before: usb_cam, odom_correction -->
+  <!-- Expected input topics: /usb_cam/image_raw/compressed, /firebot/odom_corrected -->
+  <!-- Expected output topic: /firebot/detection_result -->
+  <!-- Debug viewing: rostopic echo /firebot/detection_result -->
+
+  <!-- Fire Detection Node -->
+  <!-- Uses YOLOv8 with FP16 on RTX 3060 -->
+  <!-- 5-frame sliding window filter (3/5 threshold) -->
+  <!-- CompressedImage input, FireResult output -->
+  <!-- No-TF spatial anchoring (algebraic transforms) -->
+  <node name="fire_detector" pkg="firebot_perception" type="fire_detector.py" output="screen" respawn="true">
+    <!-- Model path parameter -->
+    <!-- Path navigates from package to workspace root, then to data/models/ -->
+    <param name="model_path" value="$(find firebot_perception)/../../../data/models/fire_best.pt" />
+
+    <!-- Fixed parameters (locked in code, listed here for documentation) -->
+    <!-- confidence_threshold: 0.5 (hardcoded) -->
+    <!-- input_resolution: 640x640 (hardcoded) -->
+    <!-- fp16_enabled: true (hardcoded) -->
+    <!-- sliding_window_size: 5 (hardcoded) -->
+    <!-- sliding_window_threshold: 3 (hardcoded) -->
+
+    <!-- Topic remapping (optional - can remap here if needed) -->
+    <!-- Subscribe: /usb_cam/image_raw/compressed -->
+    <!-- Subscribe: /firebot/odom_corrected -->
+    <!-- Publish: /firebot/detection_result -->
+  </node>
+
+</launch>
