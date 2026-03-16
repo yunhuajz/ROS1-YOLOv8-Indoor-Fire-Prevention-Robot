@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FireBot Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            padding: 10px 20px;
+            background: #16213e;
+            border-bottom: 2px solid #0f3460;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-shrink: 0;
+        }
+
+        #status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #f00;
+            transition: background 0.3s;
+        }
+
+        #status-indicator.connected {
+            background: #0f0;
+        }
+
+        #status-indicator.stale {
+            background: #ff0;
+        }
+
+        #status-indicator.error {
+            background: #f00;
+        }
+
+        header h1 {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .data-age {
+            font-size: 12px;
+            color: #888;
+            margin-left: auto;
+        }
+
+        .data-age.stale {
+            color: #ff6666;
+        }
+
+        #server-port {
+            font-size: 12px;
+            color: #666;
+            font-family: 'Consolas', monospace;
+        }
+
+        /* 3-Column Layout */
+        #main-container {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            padding: 10px;
+            overflow: hidden;
+        }
+
+        .panel {
+            background: #16213e;
+            border-radius: 8px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .panel h2 {
+            color: #e94560;
+            font-size: 14px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            flex-shrink: 0;
+        }
+
+        /* Pose Panel */
+        #pose-panel canvas {
+            flex: 1;
+            background: #0f3460;
+            border-radius: 4px;
+            min-height: 200px;
+        }
+
+        .pose-metrics {
+            margin-top: 10px;
+            flex-shrink: 0;
+        }
+
+        /* Perception Panel */
+        .metric {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        .metric .label {
+            color: #888;
+        }
+
+        .metric .value {
+            color: #e94560;
+            font-weight: bold;
+            font-family: 'Consolas', monospace;
+        }
+
+        .detection-status {
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .detection-status.detected {
+            background: #ff4444;
+            color: #fff;
+        }
+
+        .detection-status.clear {
+            background: #44aa44;
+            color: #fff;
+        }
+
+        .detection-status.searching {
+            background: #ffaa00;
+            color: #000;
+        }
+
+        /* Mission Panel */
+        .state-badge {
+            display: inline-block;
+            padding: 5px 15px;
+            border-radius: 20px;
+            background: #0f3460;
+            font-weight: bold;
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+
+        .state-badge.IDLE { background: #666; }
+        .state-badge.VISUAL_TRACKING { background: #44aa44; }
+        .state-badge.BLIND_NAV { background: #ffaa00; color: #000; }
+        .state-badge.SEARCHING { background: #ff6600; }
+        .state-badge.EMERGENCY_STOP { background: #ff0000; }
+
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background: #0f3460;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #e94560, #ff6b6b);
+            transition: width 0.3s;
+        }
+
+        .metrics-list {
+            margin-top: 10px;
+        }
+
+        /* Bottom Console */
+        #console-panel {
+            height: 150px;
+            background: #0a0a0a;
+            border-top: 2px solid #0f3460;
+            padding: 10px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 12px;
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+
+        #console-panel .log-entry {
+            padding: 2px 0;
+            border-bottom: 1px solid #1a1a1a;
+        }
+
+        #console-panel .log-entry.info {
+            color: #88ccff;
+        }
+
+        #console-panel .log-entry.warn {
+            color: #ffcc66;
+        }
+
+        #console-panel .log-entry.error {
+            color: #ff6666;
+        }
+
+        #console-panel .timestamp {
+            color: #666;
+            margin-right: 10px;
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 1024px) {
+            #main-container {
+                grid-template-columns: 1fr;
+                overflow-y: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div id="status-indicator" class="error"></div>
+        <h1>FireBot Dashboard</h1>
+        <span id="server-port"></span>
+        <span class="data-age">Data age: <span id="data-age">--</span> ms</span>
+    </header>
+
+    <div id="main-container">
+        <!-- Left: Pose Visualization -->
+        <div id="pose-panel" class="panel">
+            <h2>Pose & Trajectory</h2>
+            <canvas id="pose-canvas" width="400" height="300"></canvas>
+            <div class="pose-metrics">
+                <div class="metric">
+                    <span class="label">Position (x, y):</span>
+                    <span class="value" id="pose-xy">(--, --)</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Yaw:</span>
+                    <span class="value" id="pose-yaw">-- deg</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center: Perception -->
+        <div id="perception-panel" class="panel">
+            <h2>Fire Detection</h2>
+            <div class="metrics-list">
+                <div class="metric">
+                    <span class="label">Status:</span>
+                    <span class="value" id="fire-status">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Confidence:</span>
+                    <span class="value" id="fire-confidence">--%</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Inference Latency:</span>
+                    <span class="value" id="fire-latency">-- ms</span>
+                </div>
+            </div>
+            <div id="fire-indicator" class="detection-status clear">NO FIRE DETECTED</div>
+        </div>
+
+        <!-- Right: Mission State -->
+        <div id="mission-panel" class="panel">
+            <h2>Mission Status</h2>
+            <div class="metrics-list">
+                <div class="metric">
+                    <span class="label">State:</span>
+                    <span class="state-badge IDLE" id="mission-state">IDLE</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Progress:</span>
+                    <span class="value" id="mission-progress">--%</span>
+                </div>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progress-bar" style="width: 0%"></div>
+            </div>
+            <div class="metrics-list">
+                <div class="metric">
+                    <span class="label">Blind Distance:</span>
+                    <span class="value" id="blind-dist">-- m</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Marker Visible:</span>
+                    <span class="value" id="marker-visible">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">Marker Distance:</span>
+                    <span class="value" id="marker-dist">-- m</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="console-panel"></div>
+
+    <script src="dashboard.js"></script>
+</body>
+</html>
