@@ -139,17 +139,31 @@
 
 **Requirements:** WEB-01, WEB-02, WEB-03, WEB-04, WEB-05, WEB-06
 
+**Plans:** 3 plans in 3 waves
+
+**Plan list:**
+- [ ] 05-01-PLAN.md — Flask dashboard server with thread-safe ROS bridge
+- [ ] 05-02-PLAN.md — Academic report generator (Markdown + JSON)
+- [ ] 05-03-PLAN.md — Waypoint visualization with Canvas
+
 **Success Criteria:**
-1. Flask dashboard accessible at http://localhost:5000
-2. Pose coordinates update at 5+ Hz
+1. Flask dashboard accessible at http://localhost:5000 (with 5001 fallback)
+2. Pose coordinates update at 5+ Hz via frontend polling
 3. Inference FPS and bandwidth displayed in real-time
 4. Academic report auto-generated with charts (latency, drift, confidence curves)
 5. Waypoint visualization overlays YAML data on map
+6. GET-only API safety enforced (POST returns 405)
+7. All 15+ tests passing
 
 **Notes:**
+- Wave 1 (05-01): Dashboard server - Flask + rospy threading, 3-column SPA
+- Wave 2 (05-02): Report generator - standalone + ROS node, statistics module
+- Wave 3 (05-03): Waypoint viz - Canvas 2D, coordinate transforms, YAML loading
 - Dashboard serves dual purpose: operations + research validation
-- Academic reports essential for proving system efficacy
-- Consider ROS web bridge or direct topic subscription
+- Academic reports use Markdown with embedded JSON for thesis toolchain
+- No-TF architecture: display raw compensated coordinates
+- Thread-safe state buffer with queue.Queue(maxsize=N) for bounded memory
+- Coordinate transform: ctx.scale(1, -1) to flip Y for robot frame (x fwd, y left)
 
 ## Success Criteria Summary
 
@@ -189,4 +203,4 @@ Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
 ---
-*Last updated: 2026-03-15 after Phase 4 planning - 3 plans created*
+*Last updated: 2026-03-16 after Phase 5 planning - 3 plans created*
