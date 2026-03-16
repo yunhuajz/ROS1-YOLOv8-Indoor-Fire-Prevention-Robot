@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v10.0
 milestone_name: milestone
 current_phase: 5
-current_plan: Ready for Phase 5
-status: ready_for_next
-last_updated: "2026-03-15T02:00:00.000Z"
+current_plan: Context Complete - Ready for Planning
+status: context_complete
+last_updated: "2026-03-16T10:00:00.000Z"
 progress:
   total_phases: 5
   completed_phases: 4
@@ -16,9 +16,9 @@ progress:
 # Project State: FireBot v10.0
 
 **Initialized:** 2026-03-14
-**Current Phase:** 4
-**Current Plan:** 04-01 Complete
-**Status:** In Progress
+**Current Phase:** 5
+**Current Plan:** 05-CONTEXT.md Complete - Ready for Planning
+**Status:** Context Gathering Complete
 
 ## Progress
 
@@ -28,14 +28,14 @@ progress:
 | 2 | **Complete** | 3/3 | 100% |
 | 3 | **Complete** | 3/3 | 100% |
 | 4 | **Complete + UAT** | 3/3 | 100% |
-| 5 | Pending | 0/0 | 0% |
+| 5 | **Context Complete** | 0/0 | Ready for Planning |
 
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-03-14)
 
 **Core value:** Complete autonomous 0→1→2→1→0 patrol loop with zero false-positive fire detection
-**Current focus:** Phase 3 Complete - Spatial Memory implemented
+**Current focus:** Phase 5 Context Complete - Flask dashboard with read-only monitoring
 
 ## Phase 1 Plans Complete
 
@@ -231,11 +231,51 @@ None
 - Output: `/firebot/detection_result` (FireResult with inference_latency)
 - Status states: SEARCHING, DETECTED, CONFIRMED, LOST
 
+## Phase 5 Plans (Context Complete)
+
+| Plan | Wave | Objective | Files | Requirements | Status |
+|------|------|-----------|-------|--------------|--------|
+| 05-01 | 1 | Flask dashboard server | src/firebot_web/nodes/web_dashboard.py | WEB-01, WEB-02, WEB-03, WEB-04 | **Planning** |
+| 05-02 | 2 | Academic report generator | src/firebot_web/scripts/generate_report.py | WEB-05 | **Planning** |
+| 05-03 | 3 | Waypoint visualization | src/firebot_web/static/waypoint_viz.html | WEB-06 | **Planning** |
+
+### Phase 5 Critical Constraints
+
+**Dashboard Architecture:**
+- Layout: Single-page SPA with 3-column design + bottom console
+- ROS-web bridge: rospy + Flask threading (NOT rosbridge_suite)
+- API endpoint: `/api/status` with JSON telemetry
+- Update mechanism: Frontend polling at 5-10 Hz
+- Port auto-fallback: 5000 → 5001
+- **Safety constraint**: Read-only GET interface only (no remote control)
+
+**Academic Reports:**
+- Format: Markdown with embedded JSON data blocks
+- Sections: Latency histogram, drift rate, patrol completion, fire detection summary
+- Trigger: Post-mission or on-demand via dashboard
+
+**Waypoint Visualization:**
+- Technology: 2D Canvas or SVG (not Three.js)
+- Static: Waypoint anchors from waypoint_database.yaml
+- Dynamic: Real-time odometry position overlay
+
 ## Next Actions
 
-1. **Execute 05-01** - Phase 5 planning begins
+1. **Run `/gsd:plan-phase 5`** - Create detailed Phase 5 plans
 
-## Phase 4 Complete
+## Phase 5 Context Complete
+
+Context document created with all architectural decisions:
+- Dashboard layout: 3-column SPA with bottom console panel
+- ROS-web bridge: rospy + Flask threading with thread-safe global variables
+- Academic reports: Markdown + JSON for thesis integration
+- Waypoint visualization: 2D Canvas/SVG scatter plot
+- Safety: Read-only GET interface (no remote control commands)
+
+## Planning Artifacts
+
+**Phase 5 Context:**
+- `/home/yh/fire/.planning/phases/05-web-dashboard/05-CONTEXT.md` - User decisions and locked constraints
 
 All Phase 4 plans completed:
 - 04-01: YOLOv8 fire detector node with sliding window filter
@@ -272,4 +312,4 @@ All Phase 4 plans completed:
 - `/home/yh/fire/.planning/phases/03-spatial-memory/03-VALIDATION.md` - Validation strategy (validated)
 
 ---
-*Last updated: 2026-03-15 after Phase 4 planning completion*
+*Last updated: 2026-03-16 after Phase 5 context completion*
