@@ -12,6 +12,7 @@
 | 3 | Spatial Memory | Complete    | 2026-03-14 | 116 tests, mission.launch, blind nav + SEARCHING |
 | 4 | Fire Detection | YOLOv8 inference pipeline | DET-01 to DET-05 | Real-time fire detection with 5-frame filtering |
 | 5 | Web Dashboard | Monitoring and reporting | WEB-01 to WEB-06 | Real-time dashboard + academic reports |
+| 6 | Brain Activation | P-control rotation, distance-based transitions | REQ-06-01 to REQ-06-06 | Pinhole distance, P-control, complete autonomous loop |
 
 ## Phase Details
 
@@ -202,5 +203,34 @@ Phase 4 (Fire Detection) ← Phase 1
 Phase 5 (Web Dashboard) ← Phase 3, Phase 4
 ```
 
+### Phase 6: Brain Activation & Logic Closure
+
+**Goal:** Complete autonomous brain activation with P-control rotation, distance-based state transitions, and dynamic distance calculation
+
+**Requirements:** REQ-06-01, REQ-06-02, REQ-06-03, REQ-06-04, REQ-06-05, REQ-06-06
+
+**Depends on:** Phase 5
+
+**Plans:** 4 plans in 4 waves
+
+**Plan list:**
+- [x] 06-01-PLAN.md — FireResult message extension (center_x, center_y, bbox_width, bbox_height)
+- [x] 06-02-PLAN.md — Dynamic distance calculation with pinhole camera model
+- [ ] 06-03-PLAN.md — P-control rotation for TRACKING
+- [ ] 06-04-PLAN.md — Distance-based state transition and complete brain activation
+
+**Success Criteria:**
+1. FireResult.msg includes all spatial fields for detection positioning
+2. Distance calculated dynamically using (0.081 * 455.74) / pixel_width formula
+3. Fallback to bbox_height when bbox_width unavailable
+4. All distance calculation unit tests pass (8/8)
+5. Ready for P-control rotation implementation
+
+**Notes:**
+- Wave 1 (06-01): FireResult message extension - foundation for spatial data
+- Wave 2 (06-02): Dynamic distance calculation - enables accurate positioning
+- Wave 3 (06-03): P-control rotation - active fire tracking
+- Wave 4 (06-04): Complete brain activation - full autonomous loop
+
 ---
-*Last updated: 2026-03-16 after Phase 5 planning - 3 plans created*
+*Last updated: 2026-03-20 after 06-02 execution - 2/4 plans complete*
