@@ -237,6 +237,8 @@ class TestDetectionResult(unittest.TestCase):
             confidence=0.85,
             center_x=320.0,
             center_y=240.0,
+            bbox_width=100.0,
+            bbox_height=80.0,
             latency_ms=15.5
         )
 
@@ -253,6 +255,8 @@ class TestDetectionResult(unittest.TestCase):
             confidence=0.85,
             center_x=320.0,
             center_y=240.0,
+            bbox_width=100.0,
+            bbox_height=80.0,
             latency_ms=15.5
         )
 
@@ -343,7 +347,9 @@ class TestSpatialAnchoring(unittest.TestCase):
         """Test 21: Returns empty Point if no odometry."""
         result = fire_detector.DetectionResult(
             fire_detected=True, confidence=0.85,
-            center_x=320.0, center_y=240.0, latency_ms=10.0
+            center_x=320.0, center_y=240.0,
+            bbox_width=100.0, bbox_height=80.0,
+            latency_ms=10.0
         )
 
         point = self.node._calculate_position(result)
@@ -372,7 +378,9 @@ class TestSpatialAnchoring(unittest.TestCase):
             mock_now.return_value.__sub__ = Mock(return_value=mock_age)
             result = fire_detector.DetectionResult(
                 fire_detected=True, confidence=0.85,
-                center_x=320.0, center_y=240.0, latency_ms=10.0
+                center_x=320.0, center_y=240.0,
+                bbox_width=100.0, bbox_height=80.0,
+                latency_ms=10.0
             )
             point = self.node._calculate_position(result)
 
@@ -407,14 +415,17 @@ class TestSpatialAnchoring(unittest.TestCase):
             mock_now.return_value.__sub__ = Mock(return_value=mock_age)
             result = fire_detector.DetectionResult(
                 fire_detected=True, confidence=0.85,
-                center_x=320.0, center_y=240.0, latency_ms=10.0
+                center_x=320.0, center_y=240.0,
+                bbox_width=100.0, bbox_height=80.0,
+                latency_ms=10.0
             )
             point = self.node._calculate_position(result)
 
             # With robot at origin, facing 90 degrees, fire at center
-            # Should be at (0, ESTIMATED_FIRE_DISTANCE)
+            # Should be at (0, calculated_distance) where calculated_distance uses bbox_width=100
+            expected_distance = self.node._calculate_fire_distance(100.0, 80.0)
             self.assertAlmostEqual(point.x, 0.0, places=5)
-            self.assertAlmostEqual(point.y, fire_detector.ESTIMATED_FIRE_DISTANCE, places=5)
+            self.assertAlmostEqual(point.y, expected_distance, places=5)
 
 
 class TestCompressedImageDecoding(unittest.TestCase):
@@ -427,6 +438,73 @@ class TestCompressedImageDecoding(unittest.TestCase):
         self.assertIn('cv2.imdecode', source)
         self.assertIn('np.frombuffer', source)
         self.assertIn('IMREAD_COLOR', source)
+
+
+class TestPinholeDistanceCalculation(unittest.TestCase):
+    """Tests for pinhole camera model distance calculation (Wave 2)."""
+
+    def test_marker_size_constant(self):
+        """Test 25: MARKER_SIZE is 0.081 meters (locked)."""
+        self.assertEqual(fire_detector.MARKER_SIZE, 0.081)
+
+    def test_focal_length_constant(self):
+        """Test 26: FOCAL_LENGTH is 455.74 pixels (locked)."""
+        self.assertEqual(fire_detector.FOCAL_LENGTH, 455.74)
+
+    def test_pinhole_formula_calculation(self):
+        """Test 27: Pinhole formula produces correct distance."""
+        # Formula: distance = (MARKER_SIZE * FOCAL_LENGTH) / pixel_width
+        # For 100px width: distance = (0.081 * 455.74) / 100 = 0.369m
+        expected_distance = (0.081 * 455.74) / 100.0
+        self.assertAlmostEqual(expected_distance, 0.369, places=3)
+
+    def test_calculate_fire_distance_with_width(self):
+        """Test 28: _calculate_fire_distance uses bbox_width when available."""
+        with patch('fire_detector.rospy'):
+            node = fire_detector.FireDetectorNode.__new__(fire_detector.FireDetectorNode)
+
+            # Test with width=100px
+            distance = node._calculate_fire_distance(100.0, 120.0)
+            expected = (fire_detector.MARKER_SIZE * fire_detector.FOCAL_LENGTH) / 100.0
+            self.assertAlmostEqual(distance, expected, places=3)
+
+    def test_calculate_fire_distance_fallback_to_height(self):
+        """Test 29: _calculate_fire_distance falls back to bbox_height when width is 0."""
+        with patch('fire_detector.rospy'):
+            node = fire_detector.FireDetectorNode.__new__(fire_detector.FireDetectorNode)
+
+            # Test with width=0, height=100px
+            distance = node._calculate_fire_distance(0.0, 100.0)
+            expected = (fire_detector.MARKER_SIZE * fire_detector.FOCAL_LENGTH) / 100.0
+            self.assertAlmostEqual(distance, expected, places=3)
+
+    def test_calculate_fire_distance_min_clamp(self):
+        """Test 30: Distance is clamped to MIN_DISTANCE_ESTIMATE (0.3m)."""
+        with patch('fire_detector.rospy'):
+            node = fire_detector.FireDetectorNode.__new__(fire_detector.FireDetectorNode)
+
+            # Very large pixel size should produce very small distance
+            # (0.081 * 455.74) / 2000 = 0.018m, but clamped to 0.3m
+            distance = node._calculate_fire_distance(2000.0, 2000.0)
+            self.assertGreaterEqual(distance, fire_detector.MIN_DISTANCE_ESTIMATE)
+
+    def test_calculate_fire_distance_max_clamp(self):
+        """Test 31: Distance is clamped to MAX_DISTANCE_ESTIMATE (10.0m)."""
+        with patch('fire_detector.rospy'):
+            node = fire_detector.FireDetectorNode.__new__(fire_detector.FireDetectorNode)
+
+            # Very small pixel size should produce very large distance
+            # (0.081 * 455.74) / 1 = 36.9m, but clamped to 10.0m
+            distance = node._calculate_fire_distance(1.0, 1.0)
+            self.assertLessEqual(distance, fire_detector.MAX_DISTANCE_ESTIMATE)
+
+    def test_calculate_fire_distance_fallback_distance(self):
+        """Test 32: Returns FALLBACK_DISTANCE when both dimensions are 0."""
+        with patch('fire_detector.rospy'):
+            node = fire_detector.FireDetectorNode.__new__(fire_detector.FireDetectorNode)
+
+            distance = node._calculate_fire_distance(0.0, 0.0)
+            self.assertEqual(distance, fire_detector.FALLBACK_DISTANCE)
 
 
 if __name__ == '__main__':
