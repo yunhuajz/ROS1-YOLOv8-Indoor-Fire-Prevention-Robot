@@ -33,7 +33,19 @@ SLIDING_WINDOW_THRESHOLD = 3
 FP16_ENABLED = True
 ODOM_FRESHNESS_THRESHOLD = 0.5  # seconds
 CAMERA_FOV_DEGREES = 60.0
-ESTIMATED_FIRE_DISTANCE = 2.0  # meters (placeholder)
+
+# Dynamic distance estimation parameters - Pinhole Camera Model (Wave 2)
+# Formula: distance = (MARKER_SIZE * FOCAL_LENGTH) / pixel_width
+MARKER_SIZE = 0.081  # meters - reference object size (fire marker)
+FOCAL_LENGTH = 455.74  # fx from camera calibration in pixels
+MIN_DISTANCE_ESTIMATE = 0.3  # Minimum distance estimate (meters)
+MAX_DISTANCE_ESTIMATE = 10.0  # Maximum distance estimate (meters)
+FALLBACK_DISTANCE = 2.0  # Fallback distance when estimation fails (meters)
+
+# Legacy constants (deprecated - kept for reference)
+REFERENCE_FIRE_SIZE_METERS = 0.3  # Assumed average fire diameter in meters
+REFERENCE_FIRE_SIZE_PIXELS = 100.0  # Pixels at 1.0m distance (calibration value)
+REFERENCE_DISTANCE_METERS = 1.0  # Reference distance
 
 
 class SlidingWindowFilter:
@@ -88,6 +100,8 @@ class DetectionResult:
     confidence: float
     center_x: float
     center_y: float
+    bbox_width: float  # Bounding box width in pixels
+    bbox_height: float  # Bounding box height in pixels
     latency_ms: float
 
 
@@ -191,6 +205,11 @@ class FireDetectorNode:
             fire_result.position = position
             fire_result.inference_latency = self._get_average_latency()
             fire_result.status = status
+            # Populate new fields for P-control and distance calculation (Wave 1)
+            fire_result.center_x = result.center_x if filtered_detected else 0.0
+            fire_result.center_y = result.center_y if filtered_detected else 0.0
+            fire_result.bbox_width = result.bbox_width if filtered_detected else 0.0
+            fire_result.bbox_height = result.bbox_height if filtered_detected else 0.0
 
             self.detection_pub.publish(fire_result)
 
@@ -231,6 +250,8 @@ class FireDetectorNode:
         confidence = 0.0
         center_x = 0.0
         center_y = 0.0
+        bbox_width = 0.0
+        bbox_height = 0.0
 
         for result in results:
             boxes = result.boxes
@@ -238,6 +259,8 @@ class FireDetectorNode:
                 fire_detected = True
                 confidence = float(boxes.conf[0])
                 xyxy = boxes.xyxy[0].cpu().numpy()
+                bbox_width = float(xyxy[2] - xyxy[0])  # x2 - x1
+                bbox_height = float(xyxy[3] - xyxy[1])  # y2 - y1
                 center_x = float((xyxy[0] + xyxy[2]) / 2)
                 center_y = float((xyxy[1] + xyxy[3]) / 2)
             break  # Only process first result
@@ -251,13 +274,18 @@ class FireDetectorNode:
             confidence=confidence,
             center_x=center_x,
             center_y=center_y,
+            bbox_width=bbox_width,
+            bbox_height=bbox_height,
             latency_ms=latency_ms
         )
 
     def _calculate_position(self, result: DetectionResult) -> Point:
-        """Calculate fire position using No-TF algebraic transform.
+        """Calculate fire position using No-TF algebraic transform with dynamic distance estimation.
 
         Uses formula: fire_x = robot_x + dist * cos(robot_yaw + pan_offset)
+
+        Distance is estimated from bounding box size using:
+        distance = REFERENCE_DISTANCE * (REFERENCE_FIRE_SIZE_PIXELS / perceived_size)
         """
         point = Point()
 
@@ -285,8 +313,15 @@ class FireDetectorNode:
             1.0 - 2.0 * (q.y * q.y + q.z * q.z)
         )
 
-        # Estimate distance (placeholder - refine with calibration)
-        estimated_distance = ESTIMATED_FIRE_DISTANCE
+        # Dynamic distance estimation using pinhole camera model (Wave 2)
+        estimated_distance = self._calculate_fire_distance(
+            result.bbox_width, result.bbox_height
+        )
+
+        rospy.logdebug(
+            f"Pinhole distance: {estimated_distance:.2f}m "
+            f"(bbox: {result.bbox_width:.0f}x{result.bbox_height:.0f}px)"
+        )
 
         # Calculate pan offset from image center
         # Convert pixel displacement to angular offset
@@ -307,6 +342,39 @@ class FireDetectorNode:
         if not self.inference_times:
             return 0.0
         return float(sum(self.inference_times) / len(self.inference_times))
+
+    def _calculate_fire_distance(self, bbox_width: float, bbox_height: float) -> float:
+        """Calculate fire distance using pinhole camera model.
+
+        Formula: distance = (MARKER_SIZE * FOCAL_LENGTH) / pixel_width
+
+        Args:
+            bbox_width: Bounding box width in pixels
+            bbox_height: Bounding box height in pixels
+
+        Returns:
+            Estimated distance in meters, clamped to valid range
+        """
+        # Use bbox_width as primary dimension, fallback to bbox_height if width is 0
+        pixel_size = bbox_width if bbox_width > 0 else bbox_height
+
+        if pixel_size <= 0:
+            rospy.logwarn_throttle(5.0, "Using fallback distance (bbox size unavailable)")
+            return FALLBACK_DISTANCE
+
+        # Pinhole camera model: distance = (real_size * focal_length) / apparent_size
+        estimated_distance = (MARKER_SIZE * FOCAL_LENGTH) / pixel_size
+
+        # Clamp to reasonable range
+        estimated_distance = max(MIN_DISTANCE_ESTIMATE,
+                                min(MAX_DISTANCE_ESTIMATE, estimated_distance))
+
+        rospy.logdebug(
+            f"Pinhole distance: {estimated_distance:.2f}m "
+            f"(pixel_size: {pixel_size:.1f}px, formula: ({MARKER_SIZE}*{FOCAL_LENGTH})/{pixel_size:.1f})"
+        )
+
+        return estimated_distance
 
     def run(self):
         """Run the node."""
