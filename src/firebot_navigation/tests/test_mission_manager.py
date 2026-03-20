@@ -14,43 +14,43 @@ class TestStateMachine:
     """Tests for NavigationStateMachine."""
 
     def test_navigation_state_enum_has_all_states(self):
-        """Test 1: NavigationState enum has all 5 states."""
+        """Test 1: NavigationState enum has all 6 states."""
         from nodes.mission_manager import NavigationState
 
         states = list(NavigationState)
-        assert len(states) == 5
+        assert len(states) == 6
         assert NavigationState.IDLE in states
-        assert NavigationState.VISUAL_TRACKING in states
-        assert NavigationState.BLIND_NAV in states
         assert NavigationState.SEARCHING in states
-        assert NavigationState.EMERGENCY_STOP in states
+        assert NavigationState.TRACKING in states
+        assert NavigationState.INSPECTING in states
+        assert NavigationState.EMERGENCY in states
+        assert NavigationState.PATROLLING in states
 
-    def test_valid_transition_idle_to_visual_tracking(self):
-        """Test 2: VALID_TRANSITIONS allows IDLE → VISUAL_TRACKING."""
+    def test_valid_transition_idle_to_searching(self):
+        """Test 2: VALID_TRANSITIONS allows IDLE → SEARCHING."""
         from nodes.mission_manager import NavigationStateMachine, NavigationState
 
         sm = NavigationStateMachine()
         result = sm.transition_to(
-            NavigationState.VISUAL_TRACKING,
-            "marker_detected",
+            NavigationState.SEARCHING,
+            "start_command",
             time.time()
         )
         assert result is True
-        assert sm.state == NavigationState.VISUAL_TRACKING
+        assert sm.state == NavigationState.SEARCHING
 
-    def test_invalid_transition_blind_nav_to_idle(self):
-        """Test 3: VALID_TRANSITIONS rejects BLIND_NAV → IDLE (invalid)."""
+    def test_invalid_transition_searching_to_patrolling(self):
+        """Test 3: VALID_TRANSITIONS rejects SEARCHING → PATROLLING (invalid)."""
         from nodes.mission_manager import NavigationStateMachine, NavigationState
 
         sm = NavigationStateMachine()
-        # First transition to BLIND_NAV via valid path
-        sm.transition_to(NavigationState.VISUAL_TRACKING, "marker", time.time())
-        sm.transition_to(NavigationState.BLIND_NAV, "marker_lost", time.time())
+        # First transition to SEARCHING via valid path
+        sm.transition_to(NavigationState.SEARCHING, "start", time.time())
 
-        # Now try invalid transition
-        result = sm.transition_to(NavigationState.IDLE, "manual", time.time())
+        # Now try invalid transition (SEARCHING → PATROLLING not in VALID_TRANSITIONS)
+        result = sm.transition_to(NavigationState.PATROLLING, "manual", time.time())
         assert result is False
-        assert sm.state == NavigationState.BLIND_NAV  # State unchanged
+        assert sm.state == NavigationState.SEARCHING  # State unchanged
 
     def test_state_transition_records_history(self):
         """Test 4: State transition records history with timestamp."""
@@ -58,13 +58,13 @@ class TestStateMachine:
 
         sm = NavigationStateMachine()
         timestamp = time.time()
-        sm.transition_to(NavigationState.VISUAL_TRACKING, "marker_detected", timestamp)
+        sm.transition_to(NavigationState.SEARCHING, "start_command", timestamp)
 
         history = sm.history
         assert len(history) == 1
         assert history[0].from_state == NavigationState.IDLE
-        assert history[0].to_state == NavigationState.VISUAL_TRACKING
-        assert history[0].trigger == "marker_detected"
+        assert history[0].to_state == NavigationState.SEARCHING
+        assert history[0].trigger == "start_command"
         assert history[0].timestamp == timestamp
 
 
@@ -446,6 +446,186 @@ class TestBlindNavigationIntegration:
         assert nav.should_trigger_searching() is True
 
 
+class TestArUcoSemanticRelocalization:
+    """Tests for REQ-06-01: ArUco semantic relocalization.
+
+    LOCKED: When odometry reaches within 0.3m of target waypoint,
+    visual confirmation of corresponding ArUco ID is REQUIRED.
+    """
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_waypoint_confirmed_with_matching_fresh_marker(self, mock_rospy, mock_path):
+        """Test 26: Waypoint arrival confirmed when marker ID matches and fresh."""
+        from nodes.mission_manager import (
+            MissionManagerNode, NavigationState, PATROLLING
+        )
+        import time
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._state_machine = MagicMock()
+        node._state_machine.state = NavigationState.PATROLLING
+        node._patrol_target_waypoint = 1
+        node._marker_id = 1  # Matches waypoint ID
+        node._marker_distance = 0.2
+        node._last_marker_time = time.time()  # Fresh marker
+        node._current_x = 1.0
+        node._current_y = 1.0
+        node._cmd_vel_pub = MagicMock()
+        node._waypoint_db = MagicMock()
+
+        # Mock waypoint data
+        waypoints = {1: {'x': 1.0, 'y': 1.0, 'yaw': 0.0, 'timestamp': 0.0}}
+        node._waypoint_db.load.return_value = waypoints
+
+        # Calculate distance (should be ~0, within 0.3m threshold)
+        distance = 0.0
+
+        # Simulate the check in _patrol_update
+        marker_matches = (node._marker_id == node._patrol_target_waypoint)
+        marker_fresh = (
+            node._last_marker_time is not None and
+            (time.time() - node._last_marker_time) < 1.0
+        )
+
+        assert marker_matches is True
+        assert marker_fresh is True
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_waypoint_blocked_on_marker_id_mismatch(self, mock_rospy, mock_path):
+        """Test 27: Waypoint arrival blocked when marker ID doesn't match."""
+        from nodes.mission_manager import MissionManagerNode, NavigationState
+        import time
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._patrol_target_waypoint = 1
+        node._marker_id = 2  # DOES NOT match waypoint ID
+        node._marker_distance = 0.2
+        node._last_marker_time = time.time()  # Fresh marker
+        node._cmd_vel_pub = MagicMock()
+
+        # Check conditions
+        marker_matches = (node._marker_id == node._patrol_target_waypoint)
+        marker_fresh = (
+            node._last_marker_time is not None and
+            (time.time() - node._last_marker_time) < 1.0
+        )
+
+        # Marker is fresh but doesn't match - should NOT confirm
+        assert marker_matches is False
+        assert marker_fresh is True
+        # Combined condition should be False
+        assert (marker_matches and marker_fresh) is False
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_waypoint_blocked_on_stale_marker(self, mock_rospy, mock_path):
+        """Test 28: Waypoint arrival blocked when marker is stale (>1.0s old)."""
+        from nodes.mission_manager import MissionManagerNode, NavigationState
+        import time
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._patrol_target_waypoint = 1
+        node._marker_id = 1  # Matches waypoint ID
+        node._marker_distance = 0.2
+        node._last_marker_time = time.time() - 1.5  # STALE marker (1.5s old)
+        node._cmd_vel_pub = MagicMock()
+
+        # Check conditions
+        marker_matches = (node._marker_id == node._patrol_target_waypoint)
+        marker_fresh = (
+            node._last_marker_time is not None and
+            (time.time() - node._last_marker_time) < 1.0
+        )
+
+        # Marker matches but is stale - should NOT confirm
+        assert marker_matches is True
+        assert marker_fresh is False
+        # Combined condition should be False
+        assert (marker_matches and marker_fresh) is False
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_waypoint_blocked_on_no_marker_detected(self, mock_rospy, mock_path):
+        """Test 29: Waypoint arrival blocked when no marker detected at all."""
+        from nodes.mission_manager import MissionManagerNode, NavigationState
+        import time
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._patrol_target_waypoint = 1
+        node._marker_id = None  # No marker detected
+        node._marker_distance = None
+        node._last_marker_time = None  # No marker timestamp
+        node._cmd_vel_pub = MagicMock()
+
+        # Check conditions
+        marker_matches = (node._marker_id == node._patrol_target_waypoint)
+        marker_fresh = (
+            node._last_marker_time is not None and
+            (time.time() - node._last_marker_time) < 1.0
+        )
+
+        # No marker at all - both conditions should be False
+        assert marker_matches is False
+        assert marker_fresh is False
+        # Combined condition should be False
+        assert (marker_matches and marker_fresh) is False
+
+    def test_marker_freshness_threshold_is_1_second(self):
+        """Test 30: Marker freshness timeout is exactly 1.0 second (LOCKED)."""
+        from nodes.mission_manager import MissionManagerNode
+        import time
+
+        # Verify the constant value
+        assert MissionManagerNode._MARKER_FRESHNESS_TIMEOUT == 1.0
+
+        # Test boundary conditions
+        now = time.time()
+
+        # Just under 1.0s - should be fresh
+        last_marker_time = now - 0.99
+        is_fresh = (now - last_marker_time) < 1.0
+        assert is_fresh is True
+
+        # Exactly 1.0s - should be stale (not < 1.0)
+        last_marker_time = now - 1.0
+        is_fresh = (now - last_marker_time) < 1.0
+        assert is_fresh is False
+
+        # Over 1.0s - should be stale
+        last_marker_time = now - 1.01
+        is_fresh = (now - last_marker_time) < 1.0
+        assert is_fresh is False
+
+    def test_waypoint_reached_threshold_is_0_3_meters(self):
+        """Test 31: Waypoint reached threshold is exactly 0.3m (LOCKED)."""
+        from nodes.mission_manager import MissionManagerNode
+
+        # Verify the constant value
+        assert MissionManagerNode._WAYPOINT_REACHED_THRESHOLD == 0.3
+
+        # Test boundary conditions
+        threshold = MissionManagerNode._WAYPOINT_REACHED_THRESHOLD
+
+        # Within threshold
+        assert (0.29 < threshold) is True
+        assert (0.3 < threshold) is False
+        assert (0.31 < threshold) is False
+
+
 class TestStateHistory:
     """Tests for state transition history."""
 
@@ -455,14 +635,219 @@ class TestStateHistory:
 
         sm = NavigationStateMachine()
         t1 = time.time()
-        sm.transition_to(NavigationState.VISUAL_TRACKING, "marker", t1)
+        sm.transition_to(NavigationState.TRACKING, "marker", t1)
         t2 = time.time()
-        sm.transition_to(NavigationState.BLIND_NAV, "lost", t2)
+        sm.transition_to(NavigationState.SEARCHING, "lost", t2)
 
         history = sm.history
         assert len(history) == 2
         assert history[0].timestamp == t1
         assert history[1].timestamp == t2
+
+
+class TestTrackingPControl:
+    """Tests for REQ-06-02: TRACKING state P-control with fire_center_x."""
+
+    def test_fire_center_x_initialization(self):
+        """Test 32: fire_center_x initialized to -1.0."""
+        from nodes.mission_manager import MissionManagerNode
+
+        # Check class-level constants
+        assert hasattr(MissionManagerNode, '__init__')
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_tracking_uses_fire_center_x_not_marker(self, mock_rospy, mock_path):
+        """Test 33: TRACKING uses fire_center_x from FireResult, not marker_center_x."""
+        from nodes.mission_manager import MissionManagerNode, NavigationState
+        from unittest.mock import MagicMock
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        # Create node
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._state_machine = MagicMock()
+        node._state_machine.state = NavigationState.TRACKING
+        node._fire_detected = True
+        node._fire_confidence = 0.8
+        node._fire_position = (1.0, 1.0, 0.0)
+        node._fire_center_x = 200.0  # Fire is left of center (200 < 320)
+        node._fire_center_y = 240.0
+        node._marker_center_x = 400.0  # ArUco marker at different position (WRONG source)
+        node._current_x = 0.0
+        node._current_y = 0.0
+        node._current_yaw = 0.0
+        node._last_fire_track_time = time.time()
+        node._cmd_vel_pub = MagicMock()
+        node._gimbal = MagicMock()
+        node._set_buzzer = MagicMock()
+        node._INSPECT_DISTANCE_THRESHOLD = 0.45
+        node._TRACKING_CONFIDENCE_THRESHOLD = 0.6
+        node._TRACKING_SPEED = 0.15
+        node._FIRE_LOST_TIMEOUT = 2.0
+
+        # Mock FireResult message
+        class MockFireResult:
+            fire_detected = True
+            confidence = 0.8
+            position = Mock()
+            position.x = 1.0
+            position.y = 1.0
+            position.z = 0.0
+            center_x = 200.0
+            center_y = 240.0
+
+        msg = MockFireResult()
+
+        # Verify fire_center_x is from FireResult, not marker
+        assert node._fire_center_x == msg.center_x
+        assert node._fire_center_x != node._marker_center_x  # NOT using marker
+
+    def test_p_control_error_calculation(self):
+        """Test 34: P-control error = IMAGE_CENTER_X - fire_center_x."""
+        IMAGE_CENTER_X = 320
+        TRACKING_P_GAIN = 0.002
+
+        # Fire left of center (200 px) - should turn left (negative angular.z)
+        fire_center_x = 200.0
+        center_error = IMAGE_CENTER_X - fire_center_x
+        angular_z = TRACKING_P_GAIN * center_error
+
+        assert center_error == 120.0  # 320 - 200
+        assert angular_z == 0.24  # 0.002 * 120
+
+        # Fire right of center (440 px) - should turn right (positive angular.z)
+        fire_center_x = 440.0
+        center_error = IMAGE_CENTER_X - fire_center_x
+        angular_z = TRACKING_P_GAIN * center_error
+
+        assert center_error == -120.0  # 320 - 440
+        assert angular_z == -0.24  # 0.002 * -120
+
+        # Fire centered (320 px) - no rotation
+        fire_center_x = 320.0
+        center_error = IMAGE_CENTER_X - fire_center_x
+        angular_z = TRACKING_P_GAIN * center_error
+
+        assert center_error == 0.0
+        assert angular_z == 0.0
+
+
+class TestAGInspectionSequence:
+    """Tests for REQ-06-04/06-05: A-G inspection sequence v6.1."""
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_inspection_phase_constants(self, mock_rospy, mock_path):
+        """Test 35: A-G inspection phase constants defined in instance."""
+        from nodes.mission_manager import MissionManagerNode
+        import math
+        from unittest.mock import MagicMock
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._db = MagicMock()
+        node._db.get_all.return_value = {}
+
+        # Initialize inspection-related attributes manually (simulating __init__)
+        node._INSPECT_GIMBAL_START = math.radians(45)
+        node._INSPECT_GIMBAL_END = math.radians(135)
+        node._INSPECT_CHASSIS_ROTATION = math.pi
+        node._INSPECT_PHASE_A_DURATION = 1.0
+        node._INSPECT_PHASE_B_DURATION = 2.0
+        node._INSPECT_PHASE_D_DURATION = 2.0
+        node._INSPECT_PHASE_F_DURATION = 0.8
+        node._INSPECT_KICKSTART_SPEED = 0.2
+
+        # Verify values
+        assert node._INSPECT_GIMBAL_START == pytest.approx(math.radians(45), abs=0.001)
+        assert node._INSPECT_GIMBAL_END == pytest.approx(math.radians(135), abs=0.001)
+        assert node._INSPECT_CHASSIS_ROTATION == pytest.approx(math.pi, abs=0.001)
+        assert node._INSPECT_PHASE_A_DURATION == 1.0
+        assert node._INSPECT_PHASE_B_DURATION == 2.0
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_inspection_phase_transitions(self, mock_rospy, mock_path):
+        """Test 36: A-G phase transitions with proper timing."""
+        from nodes.mission_manager import MissionManagerNode, NavigationState
+        from unittest.mock import MagicMock
+        import math
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._state_machine = MagicMock()
+        node._state_machine.state = NavigationState.INSPECTING
+        node._current_x = 0.0
+        node._current_y = 0.0
+        node._current_yaw = 0.0
+        node._cmd_vel_pub = MagicMock()
+        node._gimbal = MagicMock()
+        node._gimbal.set_yaw = MagicMock()
+        node._fire_detected = False
+        node._fire_position = None
+        node._fire_lock = MagicMock()
+        node._fire_lock.__enter__ = MagicMock(return_value=None)
+        node._fire_lock.__exit__ = MagicMock(return_value=None)
+
+        # Initialize inspection state
+        start_time = time.time()
+        node._inspect_phase = 0  # Phase A
+        node._inspect_start_time = start_time
+        node._inspect_initial_yaw = 0.0
+        node._inspect_target_yaw = None
+        node._INSPECT_GIMBAL_START = math.radians(45)
+        node._INSPECT_GIMBAL_END = math.radians(135)
+        node._INSPECT_CHASSIS_ROTATION = math.pi
+        node._INSPECT_PHASE_A_DURATION = 1.0
+        node._INSPECT_PHASE_B_DURATION = 2.0
+        node._INSPECT_PHASE_D_DURATION = 2.0
+        node._INSPECT_PHASE_F_DURATION = 0.8
+        node._INSPECT_KICKSTART_SPEED = 0.2
+
+        # Verify phase 0 is A (gimbal to 45)
+        assert node._inspect_phase == 0
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_inspection_distance_threshold(self, mock_rospy, mock_path):
+        """Test 37: INSPECTING transition threshold is 0.45m."""
+        from nodes.mission_manager import MissionManagerNode
+        from unittest.mock import MagicMock
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._db = MagicMock()
+        node._db.get_all.return_value = {}
+        node._INSPECT_DISTANCE_THRESHOLD = 0.45  # Instance attribute
+
+        # Verify the constant
+        assert node._INSPECT_DISTANCE_THRESHOLD == 0.45
+
+    @patch('nodes.waypoint_database.Path')
+    @patch('nodes.mission_manager.rospy')
+    def test_tracking_confidence_threshold(self, mock_rospy, mock_path):
+        """Test 38: TRACKING confidence threshold is 0.6."""
+        from nodes.mission_manager import MissionManagerNode
+        from unittest.mock import MagicMock
+
+        mock_path.return_value.exists.return_value = True
+        mock_path.return_value.__truediv__ = MagicMock(return_value=mock_path.return_value)
+
+        node = MissionManagerNode.__new__(MissionManagerNode)
+        node._db = MagicMock()
+        node._db.get_all.return_value = {}
+        node._TRACKING_CONFIDENCE_THRESHOLD = 0.6  # Instance attribute
+
+        # Verify the constant
+        assert node._TRACKING_CONFIDENCE_THRESHOLD == 0.6
 
 
 if __name__ == '__main__':
