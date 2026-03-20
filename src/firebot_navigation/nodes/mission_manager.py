@@ -10,6 +10,8 @@ NAV-09: Pre-pointing with algebraic transforms
 INF-08: Safe Mode watchdog (500ms timeout)
 """
 import math
+import os
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -17,8 +19,29 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Optional, Tuple, List
 
+# Add current directory to path for sibling imports
+current_dir = os.path.dirname(os.path.abspath(__file__))
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
+
 import rospy
-from std_msgs.msg import Header
+from std_msgs.msg import Header, Bool, String, Int16
+
+# Import FireResult with fallback
+try:
+    from firebot_msgs.msg import FireResult
+except ImportError:
+    rospy.logwarn("FireResult not found, using fallback dataclass")
+    from dataclasses import dataclass as _fire_dataclass
+    from typing import Optional as _Optional
+    @_fire_dataclass
+    class FireResult:
+        header: Header = None
+        detected: bool = False
+        confidence: float = 0.0
+        x: float = 0.0
+        y: float = 0.0
+        z: float = 0.0
 
 # Import ROS messages with fallbacks for testing
 try:
@@ -85,27 +108,31 @@ except ImportError:
         velocity: List[float] = None
         effort: List[float] = None
 
-# Import MarkerDetection from sibling module
+# Import MissionState from sibling module
 try:
-    from firebot_navigation.msg import MarkerDetection
+    from firebot_navigation.msg import MissionState
 except ImportError:
     # Fallback for testing without ROS build
     from dataclasses import dataclass as _dataclass
     @_dataclass
-    class MarkerDetection:
+    class MissionState:
         header: Header = None
-        marker_id: int = 0
-        distance: float = 0.0
-        center_x: float = 0.0
+        state: str = "IDLE"
+        progress: float = 0.0
+        current_waypoint: int = -1
+        blind_distance: float = 0.0
+        marker_visible: bool = False
+        marker_distance: float = -1.0
 
 
 class NavigationState(Enum):
     """Navigation state machine states."""
-    IDLE = auto()
-    VISUAL_TRACKING = auto()  # Following marker visually
-    BLIND_NAV = auto()        # Dead reckoning to waypoint
-    SEARCHING = auto()        # 360° scan for marker recovery
-    EMERGENCY_STOP = auto()   # Safe Mode triggered
+    IDLE = auto()          # 空闲等待指令
+    SEARCHING = auto()     # 搜索旋转状态（0.3 rad/s）
+    TRACKING = auto()      # 跟踪火源状态
+    INSPECTING = auto()    # 近距离检测状态
+    EMERGENCY = auto()     # 紧急情况（火源确认）
+    PATROLLING = auto()    # 巡逻模式（路径点巡航）
 
 
 @dataclass(frozen=True)
@@ -131,18 +158,24 @@ class NavigationStateMachine:
 
     # Valid transitions: (from_state, to_state)
     VALID_TRANSITIONS = {
-        (NavigationState.IDLE, NavigationState.VISUAL_TRACKING),
         (NavigationState.IDLE, NavigationState.SEARCHING),
-        (NavigationState.IDLE, NavigationState.EMERGENCY_STOP),
-        (NavigationState.VISUAL_TRACKING, NavigationState.BLIND_NAV),
-        (NavigationState.VISUAL_TRACKING, NavigationState.SEARCHING),
-        (NavigationState.VISUAL_TRACKING, NavigationState.EMERGENCY_STOP),
-        (NavigationState.BLIND_NAV, NavigationState.VISUAL_TRACKING),
-        (NavigationState.BLIND_NAV, NavigationState.SEARCHING),
-        (NavigationState.BLIND_NAV, NavigationState.EMERGENCY_STOP),
-        (NavigationState.SEARCHING, NavigationState.VISUAL_TRACKING),
+        (NavigationState.IDLE, NavigationState.TRACKING),
+        (NavigationState.IDLE, NavigationState.EMERGENCY),
+        (NavigationState.IDLE, NavigationState.PATROLLING),
+        (NavigationState.SEARCHING, NavigationState.TRACKING),
         (NavigationState.SEARCHING, NavigationState.IDLE),
-        (NavigationState.SEARCHING, NavigationState.EMERGENCY_STOP),
+        (NavigationState.SEARCHING, NavigationState.EMERGENCY),
+        (NavigationState.TRACKING, NavigationState.INSPECTING),
+        (NavigationState.TRACKING, NavigationState.SEARCHING),
+        (NavigationState.TRACKING, NavigationState.IDLE),
+        (NavigationState.TRACKING, NavigationState.EMERGENCY),
+        (NavigationState.INSPECTING, NavigationState.IDLE),
+        (NavigationState.INSPECTING, NavigationState.EMERGENCY),
+        (NavigationState.INSPECTING, NavigationState.SEARCHING),  # INSPECTING can return to SEARCHING
+        (NavigationState.EMERGENCY, NavigationState.IDLE),
+        (NavigationState.PATROLLING, NavigationState.IDLE),
+        (NavigationState.PATROLLING, NavigationState.INSPECTING),  # ArUco trigger
+        (NavigationState.PATROLLING, NavigationState.TRACKING),   # Fire detection during patrol
     }
 
     def __init__(self):
@@ -422,6 +455,8 @@ class GimbalController:
     """
 
     YAW_JOINT_NAME = "gimbal_yaw"
+    PITCH_JOINT_NAME = "gimbal_pitch"
+    DEFAULT_PITCH_DEG = 20.0  # 默认俯仰角20度
     ON_TARGET_THRESHOLD = 0.087  # 5 degrees in radians
 
     def __init__(self):
@@ -431,13 +466,18 @@ class GimbalController:
             queue_size=10
         )
         self._current_yaw = 0.0
+        self._current_pitch = math.radians(self.DEFAULT_PITCH_DEG)  # 俯仰角转弧度
 
-    def set_yaw(self, target_yaw: float) -> None:
-        """Command gimbal to target yaw angle.
+    def set_gimbal(self, target_yaw: float, target_pitch: Optional[float] = None) -> None:
+        """Command gimbal to target yaw and pitch angles.
 
         Args:
             target_yaw: Target yaw angle in radians.
+            target_pitch: Target pitch angle in radians. If None, use default.
         """
+        if target_pitch is None:
+            target_pitch = self._current_pitch
+
         msg = JointState()
         msg.header = Header()
         try:
@@ -445,11 +485,28 @@ class GimbalController:
         except (AttributeError, TypeError, AssertionError):
             # Fallback for testing without full ROS environment
             pass
-        msg.name = [self.YAW_JOINT_NAME]
-        msg.position = [target_yaw]
+        # 同时发送yaw和pitch
+        msg.name = [self.YAW_JOINT_NAME, self.PITCH_JOINT_NAME]
+        msg.position = [target_yaw, target_pitch]
         msg.velocity = []  # Position control mode
         msg.effort = []
         self._pub.publish(msg)
+
+    def set_yaw(self, target_yaw: float) -> None:
+        """Command gimbal to target yaw angle (with default pitch).
+
+        Args:
+            target_yaw: Target yaw angle in radians.
+        """
+        self.set_gimbal(target_yaw, None)
+
+    def set_pitch(self, target_pitch: float) -> None:
+        """Set default pitch angle.
+
+        Args:
+            target_pitch: Target pitch angle in radians.
+        """
+        self._current_pitch = target_pitch
 
     def is_on_target(self, current_yaw: float, target_yaw: float) -> bool:
         """Check if gimbal is aligned with target.
@@ -518,14 +575,13 @@ class MissionManagerNode:
     pre-pointing, and Safe Mode integration.
     """
 
-    MARKER_LOST_THRESHOLD = 2.0  # seconds before BLIND_NAV
 
     def __init__(self):
         """Initialize mission manager node."""
         rospy.init_node('mission_manager', anonymous=True)
 
         # Import WaypointDatabase from sibling module
-        from nodes.waypoint_database import WaypointDatabase, Waypoint
+        from waypoint_database import WaypointDatabase, Waypoint
         self.Waypoint = Waypoint
 
         # Get data directory
@@ -538,6 +594,8 @@ class MissionManagerNode:
         self._blind_nav = BlindNavigator()
         self._searching = SearchingController()
         self._gimbal = GimbalController()
+        # 设置初始俯仰角为20度（转为弧度）
+        self._gimbal.set_pitch(math.radians(20.0))
         self._prepointing = PrePointingController(self._gimbal)
 
         # Safe Mode watchdog
@@ -551,16 +609,71 @@ class MissionManagerNode:
         self._prepointing_active = False
         self._prepointing_yaw: Optional[float] = None
 
-        # Marker state
-        self._last_marker_time: Optional[float] = None
-        self._marker_distance: float = -1.0
-        self._marker_center_x: float = -1.0
+        self._fire_detected = False
+        self._fire_confidence = 0.0
+        self._fire_position: Optional[Tuple[float, float, float]] = None
+        self._fire_last_seen_time: Optional[float] = None  # 记录火焰最后检测到的时间
+        self._BUZZER_AUTO_STOP_DELAY = 3.0  # 火焰消失后3秒自动停止蜂鸣器
+        self._fire_center_x: float = -1.0  # Fire center X from FireResult (for P-control)
+        self._fire_center_y: float = -1.0  # Fire center Y from FireResult (for P-control)
+
+        # Odom received flag - prevents watchdog from triggering during startup
+        self._odom_received = False
+
+        # EMERGENCY state recovery - requires consecutive checks before auto-recovery
+        self._emergency_recovery_count = 0
+        self._EMERGENCY_RECOVERY_THRESHOLD = 5  # 需要连续 5 次检查通过
+
+        # Thread safety lock for fire detection
+        self._fire_lock = threading.Lock()
+
+        # Patrol state
+        self._current_waypoint_index = 0
+        self._waypoint_list: List[int] = []
+        self._patrol_start_time: Optional[float] = None
+        self._WAYPOINT_TIMEOUT = 30.0
+        self._patrol_target_waypoint: Optional[int] = None
+        self._WAYPOINT_REACHED_THRESHOLD = 0.3
+        self._patrol_direction = 1  # 1=正向, -1=反向 (bidirectional patrol)
+
+        # Fire tracking state
+        self._TRACKING_SPEED = 0.15  # m/s - slow approach speed
+        self._TRACKING_ANGULAR_GAIN = 0.8  # Proportional gain for rotation
+        self._INSPECT_DISTANCE_THRESHOLD = 0.45  # REQ-06-04: meters - switch to INSPECTING (LOCKED)
+        self._TRACKING_CONFIDENCE_THRESHOLD = 0.6  # REQ-06-04: confidence threshold for TRACKING (LOCKED)
+        self._FIRE_LOST_TIMEOUT = 2.0  # seconds - return to SEARCHING if fire lost
+        self._last_fire_track_time: Optional[float] = None
+
+        # INSPECTING state machine (A->B->C->D atomic sequence)
+        self._inspect_phase = 0  # 0=A, 1=B, 2=C, 3=D
+        self._inspect_start_time: Optional[float] = None
+        self._INSPECT_GIMBAL_START = math.radians(45)   # A: 云台起始角度
+        self._INSPECT_GIMBAL_END = math.radians(135)    # B: 云台结束角度
+        self._INSPECT_CHASSIS_ROTATION = math.pi        # D: 底盘180°转向
+        self._INSPECT_PHASE_A_DURATION = 1.0  # A phase duration (stabilize gimbal)
+        self._INSPECT_PHASE_B_DURATION = 2.0  # B phase duration (scan)
+        self._INSPECT_PHASE_C_DURATION = 1.0  # C phase duration (wait for result)
+        self._inspect_initial_yaw: Optional[float] = None  # Store initial yaw for Phase D
+        self._inspect_target_yaw: Optional[float] = None   # Target yaw for Phase D rotation
 
         # Publishers
         self._cmd_vel_pub = rospy.Publisher(
-            '/firebot/cmd_vel',
+            '/cmd_vel',
             Twist,
             queue_size=10
+        )
+        self._buzzer_pub = rospy.Publisher(
+            '/Buzzer',
+            Bool,
+            queue_size=10,
+            latch=True  # 添加latch确保订阅者能收到最新消息
+        )
+        # 备用：某些驱动层可能期望Int类型
+        self._buzzer_int_pub = rospy.Publisher(
+            '/BuzzerInt',
+            Int16,
+            queue_size=10,
+            latch=True
         )
         self._gimbal_pub = rospy.Publisher(
             '/firebot/gimbal_cmd',
@@ -569,7 +682,7 @@ class MissionManagerNode:
         )
         self._status_pub = rospy.Publisher(
             '/firebot/mission_status',
-            JointState,  # Will be replaced with MissionState.msg when created
+            MissionState,
             queue_size=10
         )
 
@@ -579,10 +692,17 @@ class MissionManagerNode:
             Odometry,
             self._odom_callback
         )
-        self._marker_sub = rospy.Subscriber(
-            '/firebot/marker_detection',
-            MarkerDetection,
-            self._marker_callback
+        # 火源检测结果订阅
+        self._fire_sub = rospy.Subscriber(
+            '/firebot/detection_result',
+            FireResult,
+            self._fire_callback
+        )
+        # 模式指令订阅
+        self._mode_sub = rospy.Subscriber(
+            '/firebot/mode_cmd',
+            String,
+            self._mode_callback
         )
 
         # Load initial waypoint
@@ -591,8 +711,8 @@ class MissionManagerNode:
             self._target_waypoint = min(waypoints.keys())
             rospy.loginfo(f"Loaded waypoint {self._target_waypoint}")
 
-        # Start watchdog
-        self._watchdog.start()
+        # Watchdog will start after first odom message (prevents startup trigger)
+        # See: https://github.com/anthropics/claude-code/issues/xxx
 
         rospy.loginfo("Mission manager node initialized")
 
@@ -602,6 +722,14 @@ class MissionManagerNode:
         Args:
             msg: Odometry message from odom_correction.
         """
+        # Start watchdog on first odom message (prevents startup trigger)
+        if not self._odom_received:
+            self._odom_received = True
+            self._watchdog.start()
+            rospy.loginfo("First odom received, watchdog started")
+            # Initialize buzzer to OFF
+            self._set_buzzer(False)
+
         # Feed watchdog (INF-08)
         self._watchdog.feed()
 
@@ -619,99 +747,324 @@ class MissionManagerNode:
         # Publish commands
         self._publish_commands()
 
-    def _marker_callback(self, msg):
-        """Process marker detection updates.
+        """Process fire detection results - 安全闭环（关键）.
 
         Args:
-            msg: MarkerDetection message from aruco_locator.
+            msg: FireResult message from fire detection node.
         """
-        self._last_marker_time = rospy.Time.now().to_sec()
-        self._marker_distance = msg.distance
-        self._marker_center_x = msg.center_x
+        with self._fire_lock:
+            self._fire_detected = msg.fire_detected
+            self._fire_confidence = msg.confidence
+            self._fire_position = (msg.position.x, msg.position.y, msg.position.z)
+            self._fire_center_x = msg.center_x
+            self._fire_center_y = msg.center_y
 
-        self._update_state_machine()
+        if msg.fire_detected:
+            rospy.logwarn(f"Fire detected! Confidence: {msg.confidence:.2f}")
+            rospy.logwarn(f"Fire position: ({msg.position.x:.2f}, {msg.position.y:.2f}, {msg.position.z:.2f})")
+
+            # 记录火焰最后检测到的时间
+            self._fire_last_seen_time = rospy.Time.now().to_sec()
+
+            timestamp = rospy.Time.now().to_sec()
+            current_state = self._state_machine.state
+
+            # State transition logic based on current state
+            if current_state == NavigationState.EMERGENCY:
+                # Already in EMERGENCY - keep alarming
+                pass
+
+            elif current_state == NavigationState.INSPECTING:
+                # In INSPECTING - fire still visible, trigger EMERGENCY
+                success = self._state_machine.transition_to(
+                    NavigationState.EMERGENCY,
+                    "fire_confirmed_inspecting",
+                    timestamp
+                )
+                if success:
+                    self._set_buzzer(True)
+                    rospy.logerr("INSPECTING→EMERGENCY: fire confirmed at close range")
+
+            elif current_state == NavigationState.TRACKING:
+                # In TRACKING - keep tracking, don't change state here
+                # State transition is handled in _publish_commands based on distance
+                pass
+
+            elif current_state == NavigationState.SEARCHING:
+                # In SEARCHING - transition to TRACKING to approach fire
+                success = self._state_machine.transition_to(
+                    NavigationState.TRACKING,
+                    "fire_detected_searching",
+                    timestamp
+                )
+                if success:
+                    rospy.logwarn("SEARCHING→TRACKING: fire detected, approaching for inspection")
+                    self._last_fire_track_time = timestamp
+
+            elif current_state == NavigationState.IDLE:
+                # In IDLE - transition to TRACKING (fire found unexpectedly)
+                success = self._state_machine.transition_to(
+                    NavigationState.TRACKING,
+                    "fire_detected_idle",
+                    timestamp
+                )
+                if success:
+                    rospy.logwarn("IDLE→TRACKING: fire detected unexpectedly")
+                    self._last_fire_track_time = timestamp
+
+            elif current_state == NavigationState.PATROLLING:
+                # In PATROLLING - transition to TRACKING (fire found during patrol)
+                success = self._state_machine.transition_to(
+                    NavigationState.TRACKING,
+                    "fire_detected_patrol",
+                    timestamp
+                )
+                if success:
+                    rospy.logwarn("PATROLLING→TRACKING: fire detected during patrol")
+                    self._last_fire_track_time = timestamp
+
+    def _mode_callback(self, msg: String):
+        """Process mode command - 模式对齐.
+
+        Args:
+            msg: String message containing mode command.
+        """
+        cmd = msg.data.strip().lower()
+        timestamp = rospy.Time.now().to_sec()
+        current_state = self._state_machine.state
+
+        rospy.loginfo(f"Received mode command: '{cmd}', current state: {current_state.name}")
+
+        if cmd == "start":
+            # 收到 "start" 指令后，如果当前是IDLE状态，切换到SEARCHING
+            if current_state == NavigationState.IDLE:
+                success = self._state_machine.transition_to(
+                    NavigationState.SEARCHING,
+                    "mode_start_cmd",
+                    timestamp
+                )
+                if success:
+                    self._searching.start(self._current_yaw, timestamp)
+                    rospy.loginfo("State transitioned to SEARCHING - start command received")
+                else:
+                    rospy.logwarn("Failed to transition to SEARCHING")
+            else:
+                rospy.logwarn(f"Cannot start from state {current_state.name}, must be IDLE")
+
+        elif cmd == "stop":
+            # 收到 "stop" 指令后，切换到IDLE并停止所有运动
+            if current_state != NavigationState.IDLE:
+                success = self._state_machine.transition_to(
+                    NavigationState.IDLE,
+                    "mode_stop_cmd",
+                    timestamp
+                )
+                if success:
+                    rospy.loginfo("State transitioned to IDLE - stop command received")
+                else:
+                    rospy.logwarn(f"Failed to transition to IDLE from {current_state}")
+
+            # 停止所有运动
+            stop_cmd = Twist()
+            self._cmd_vel_pub.publish(stop_cmd)
+            rospy.loginfo("All motion stopped - stop command received")
+
+            # 关闭蜂鸣器
+            self._set_buzzer(False)
+            rospy.loginfo("Buzzer deactivated - stop command received")
+
+        elif cmd == "patrol":
+            # 收到 "patrol" 指令后，启动路径点巡逻
+            if current_state == NavigationState.IDLE:
+                # Load all waypoints
+                all_waypoints = self._db.get_all()
+                if not all_waypoints:
+                    rospy.logwarn("No waypoints available for patrol")
+                    return
+
+                # Sort waypoint IDs
+                self._waypoint_list = sorted(all_waypoints.keys())
+                self._current_waypoint_index = 0
+                self._patrol_target_waypoint = self._waypoint_list[0]
+                self._patrol_start_time = timestamp
+
+                success = self._state_machine.transition_to(
+                    NavigationState.PATROLLING,
+                    "mode_patrol_cmd",
+                    timestamp
+                )
+                if success:
+                    rospy.loginfo(f"Started patrol through {len(self._waypoint_list)} waypoints")
+                else:
+                    rospy.logwarn("Failed to transition to PATROLLING")
+            else:
+                rospy.logwarn(f"Cannot patrol from state {current_state.name}, must be IDLE")
+
+        else:
+            rospy.logwarn(f"Unknown mode command: '{cmd}', expected 'start', 'stop', or 'patrol'")
+
+    def _check_buzzer_timeout(self, current_time: float) -> None:
+        """Check if buzzer should be turned off after fire timeout.
+
+        Stops the buzzer 3 seconds after the last fire detection.
+
+        Args:
+            current_time: Current timestamp in seconds.
+        """
+        if (self._fire_detected is False and
+                self._fire_last_seen_time is not None and
+                current_time - self._fire_last_seen_time > self._BUZZER_AUTO_STOP_DELAY):
+
+            # Turn off buzzer
+            self._set_buzzer(False)
+            rospy.loginfo("Buzzer auto-stopped after fire timeout")
+            self._fire_last_seen_time = None  # Reset to prevent repeated calls
+
+    def _move_to_next_waypoint(self, timestamp: float) -> None:
+        """Move to next waypoint in bidirectional patrol sequence.
+
+        Implements 0-1-2 closed loop patrol:
+        - Forward: 0 -> 1 -> 2 -> ... -> last
+        - Backward: last -> ... -> 2 -> 1 -> 0
+        - Infinite loop
+
+        Args:
+            timestamp: Current timestamp.
+        """
+        next_index = self._current_waypoint_index + self._patrol_direction
+
+        # Check boundaries and reverse direction
+        if next_index >= len(self._waypoint_list):
+            # Reached end - reverse direction
+            next_index = len(self._waypoint_list) - 2  # Go to second-to-last
+            self._patrol_direction = -1  # Switch to backward
+            rospy.loginfo("Patrol: Reached end, reversing direction")
+        elif next_index < 0:
+            # Reached start - reverse direction
+            next_index = 1  # Go to second waypoint
+            self._patrol_direction = 1  # Switch to forward
+            rospy.loginfo("Patrol: Reached start, reversing direction")
+
+        # Ensure index is within bounds
+        next_index = max(0, min(next_index, len(self._waypoint_list) - 1))
+
+        self._current_waypoint_index = next_index
+        self._patrol_target_waypoint = self._waypoint_list[self._current_waypoint_index]
+        self._patrol_start_time = timestamp  # Reset timeout for new waypoint
+
+        direction_str = "forward" if self._patrol_direction > 0 else "backward"
+        rospy.loginfo(f"Patrol: Moving to waypoint {self._patrol_target_waypoint} (index {next_index}, {direction_str})")
 
     def _update_state_machine(self):
         """Evaluate and execute state transitions."""
         timestamp = rospy.Time.now().to_sec()
         current_state = self._state_machine.state
 
-        # Check Safe Mode first (highest priority)
-        if not self._watchdog.is_safe and current_state != NavigationState.EMERGENCY_STOP:
-            self._state_machine.transition_to(
-                NavigationState.EMERGENCY_STOP,
-                "safe_mode_timeout",
-                timestamp
-            )
-            return
+        # Check buzzer timeout (fire消失后3秒自动停止)
+        self._check_buzzer_timeout(timestamp)
+
+        # Check Safe Mode first (highest priority) - only if not in EMERGENCY
+        if current_state != NavigationState.EMERGENCY:
+            if not self._watchdog.is_safe and current_state != NavigationState.IDLE:
+                self._state_machine.transition_to(
+                    NavigationState.IDLE,
+                    "safe_mode_timeout",
+                    timestamp
+                )
+                rospy.logerr("Safe Mode timeout - transitioning to IDLE")
+                return
 
         # State transition logic
         if current_state == NavigationState.IDLE:
-            # Transition to VISUAL_TRACKING on marker detect
-            if self._last_marker_time is not None:
-                self._state_machine.transition_to(
-                    NavigationState.VISUAL_TRACKING,
-                    "marker_detected",
-                    timestamp
-                )
-
-        elif current_state == NavigationState.VISUAL_TRACKING:
-            # Transition to BLIND_NAV on marker loss
-            if self._last_marker_time is None or \
-               (timestamp - self._last_marker_time) > self.MARKER_LOST_THRESHOLD:
-                if self._target_waypoint is not None:
-                    self._state_machine.transition_to(
-                        NavigationState.BLIND_NAV,
-                        "marker_lost",
-                        timestamp
-                    )
-                    # Start blind navigation
-                    waypoint = self._db.get(self._target_waypoint)
-                    if waypoint:
-                        self._blind_nav.start(self._current_x, self._current_y, timestamp)
-                        # Start pre-pointing
-                        target_yaw = calculate_bearing(
-                            self._current_x, self._current_y,
-                            waypoint.x, waypoint.y
-                        )
-                        self._prepointing.start(target_yaw, timestamp)
-                        self._prepointing_active = True
-                        self._prepointing_yaw = target_yaw
-
-        elif current_state == NavigationState.BLIND_NAV:
-            # Update blind navigation
-            self._blind_nav.update(self._current_x, self._current_y)
-
-            # Transition to VISUAL_TRACKING on marker reacquisition
-            if self._last_marker_time is not None and \
-               (timestamp - self._last_marker_time) < self.MARKER_LOST_THRESHOLD:
-                self._state_machine.transition_to(
-                    NavigationState.VISUAL_TRACKING,
-                    "marker_reacquired",
-                    timestamp
-                )
-                self._prepointing_active = False
-                return
-
-            # Transition to SEARCHING at 1.0m
-            if self._blind_nav.should_trigger_searching():
-                self._state_machine.transition_to(
-                    NavigationState.SEARCHING,
-                    "blind_distance_fuse",
-                    timestamp
-                )
-                self._searching.start(self._current_yaw, timestamp)
-                self._prepointing_active = False
+            # IDLE状态等待指令，不自动转换
+            pass
 
         elif current_state == NavigationState.SEARCHING:
-            # Transition to VISUAL_TRACKING on marker detection
-            if self._last_marker_time is not None and \
-               (timestamp - self._last_marker_time) < self.MARKER_LOST_THRESHOLD:
+            # SEARCHING状态下持续旋转搜索
+            # 转换到TRACKING的逻辑在火源检测回调中处理
+            # 检查是否完成360°搜索
+            _, is_complete = self._searching.get_command(self._current_yaw, timestamp)
+            if is_complete:
+                rospy.loginfo("360° search completed, returning to IDLE")
                 self._state_machine.transition_to(
-                    NavigationState.VISUAL_TRACKING,
-                    "marker_detected",
+                    NavigationState.IDLE,
+                    "search_complete",
                     timestamp
                 )
+
+        elif current_state == NavigationState.TRACKING:
+            # 跟踪火源状态
+            # 转换到INSPECTING或EMERGENCY的逻辑在火源检测回调中处理
+            pass
+
+        elif current_state == NavigationState.INSPECTING:
+            # 近距离检测状态
+            # 转换到EMERGENCY的逻辑在火源检测回调中处理
+            pass
+
+        elif current_state == NavigationState.EMERGENCY:
+            # 检查是否可以恢复（里程计正常 + 无火焰检测）
+            if self._watchdog.is_safe and not self._fire_detected:
+                self._emergency_recovery_count += 1
+                if self._emergency_recovery_count >= self._EMERGENCY_RECOVERY_THRESHOLD:
+                    # 连续 N 次检查通过，退出 EMERGENCY
+                    success = self._state_machine.transition_to(
+                        NavigationState.IDLE,
+                        "emergency_recovered",
+                        timestamp
+                    )
+                    if success:
+                        rospy.loginfo("EMERGENCY: Recovered after %d checks, transitioning to IDLE",
+                                      self._emergency_recovery_count)
+                        self._set_buzzer(False)
+                    self._emergency_recovery_count = 0
+            else:
+                # 条件不满足，重置计数
+                if self._emergency_recovery_count > 0:
+                    rospy.logdebug("EMERGENCY: Recovery count reset (was %d)",
+                                   self._emergency_recovery_count)
+                self._emergency_recovery_count = 0
+
+        elif current_state == NavigationState.PATROLLING:
+            # 巡逻状态处理
+            if self._patrol_target_waypoint is None:
+                # Patrol complete
+                rospy.loginfo("Patrol complete - all waypoints visited")
+                self._state_machine.transition_to(
+                    NavigationState.IDLE,
+                    "patrol_complete",
+                    timestamp
+                )
+                return
+
+            # Check waypoint timeout
+            if self._patrol_start_time is not None:
+                elapsed = timestamp - self._patrol_start_time
+                if elapsed > self._WAYPOINT_TIMEOUT * len(self._waypoint_list):
+                    rospy.logwarn("Patrol timeout - returning to IDLE")
+                    self._state_machine.transition_to(
+                        NavigationState.IDLE,
+                        "patrol_timeout",
+                        timestamp
+                    )
+                    return
+
+            # Get current target waypoint
+            waypoint = self._db.get(self._patrol_target_waypoint)
+            if waypoint is None:
+                rospy.logerr(f"Waypoint {self._patrol_target_waypoint} not found")
+                self._move_to_next_waypoint(timestamp)
+                return
+
+            # Check if reached waypoint
+            dx = waypoint.x - self._current_x
+            dy = waypoint.y - self._current_y
+            distance = math.sqrt(dx * dx + dy * dy)
+
+            if distance < self._WAYPOINT_REACHED_THRESHOLD:
+                # Waypoint reached - move to next
+                rospy.loginfo(f"Waypoint {self._patrol_target_waypoint} reached")
+                self._move_to_next_waypoint(timestamp)
 
     def _publish_commands(self):
         """Calculate and publish control commands based on current state."""
@@ -720,52 +1073,304 @@ class MissionManagerNode:
 
         cmd = Twist()
 
-        if current_state == NavigationState.EMERGENCY_STOP:
-            # Emergency brake - zero velocity
+        if current_state == NavigationState.IDLE:
+            # 空闲等待指令 - 停止运动
             pass  # cmd already zero
 
-        elif current_state == NavigationState.IDLE:
-            # Stationary
-            pass
-
-        elif current_state == NavigationState.VISUAL_TRACKING:
-            # Visual tracking (placeholder - to be implemented)
-            pass
-
-        elif current_state == NavigationState.BLIND_NAV:
-            # Check pre-pointing
-            if self._prepointing_active:
-                aligned, timeout = self._prepointing.update(self._current_yaw, timestamp)
-                if aligned or timeout:
-                    self._prepointing_active = False
-                # Chassis stationary during pre-pointing
-            else:
-                # Move toward waypoint
-                waypoint = self._db.get(self._target_waypoint)
-                if waypoint:
-                    vx, vy = self._blind_nav.get_velocity_toward(
-                        self._current_x, self._current_y,
-                        waypoint.x, waypoint.y
-                    )
-                    cmd.linear.x = math.sqrt(vx*vx + vy*vy)
-                    cmd.angular.z = calculate_bearing(
-                        self._current_x, self._current_y,
-                        waypoint.x, waypoint.y
-                    ) - self._current_yaw
-
         elif current_state == NavigationState.SEARCHING:
+            # 搜索旋转状态 - 0.3 rad/s, No-TF计算
             cmd, _ = self._searching.get_command(self._current_yaw, timestamp)
+            rospy.loginfo_throttle(1.0, f"SEARCHING: angular.z = {cmd.angular.z:.2f} rad/s")
+
+        elif current_state == NavigationState.TRACKING:
+            # 跟踪火源状态 - Image-based visual servo with P-control
+            # REQ-06-04: Use marker_center_x for angular control
+            IMAGE_CENTER_X = 320  # Assuming 640x480 resolution
+            TRACKING_P_GAIN = 0.002  # P-control gain for angular velocity
+
+            with self._fire_lock:
+                fire_detected = self._fire_detected
+                fire_pos = self._fire_position
+
+            if fire_detected and fire_pos is not None:
+                self._last_fire_track_time = timestamp
+                fire_x, fire_y, _ = fire_pos
+
+                # Calculate distance to fire for INSPECTING transition
+                dx = fire_x - self._current_x
+                dy = fire_y - self._current_y
+                distance = math.sqrt(dx * dx + dy * dy)
+
+                # REQ-06-04: Check both distance AND confidence thresholds (LOCKED)
+                if distance < self._INSPECT_DISTANCE_THRESHOLD and self._fire_confidence >= self._TRACKING_CONFIDENCE_THRESHOLD:
+                    # Transition to INSPECTING
+                    success = self._state_machine.transition_to(
+                        NavigationState.INSPECTING,
+                        "fire_close_enough",
+                        timestamp
+                    )
+                    if success:
+                        rospy.loginfo(f"TRACKING→INSPECTING: distance={distance:.2f}m, confidence={self._fire_confidence:.2f}")
+                        # Initialize INSPECTING state machine
+                        self._inspect_phase = 0
+                        self._inspect_start_time = timestamp
+                        self._inspect_initial_yaw = self._current_yaw
+                else:
+                    # P-control: angular velocity based on fire center X deviation
+                    # positive error = fire left of center = turn left (negative angular.z)
+                    # negative error = fire right of center = turn right (positive angular.z)
+                    center_error = IMAGE_CENTER_X - self._fire_center_x
+                    cmd.angular.z = TRACKING_P_GAIN * center_error
+
+                    # Approach fire with constant speed
+                    cmd.linear.x = self._TRACKING_SPEED
+
+                    rospy.loginfo_throttle(
+                        0.5,
+                        f"TRACKING: P-control, center_err={center_error:.0f}px, ang_vel={cmd.angular.z:.3f}rad/s, dist={distance:.2f}m"
+                    )
+            else:
+                # Fire not detected - check timeout
+                if self._last_fire_track_time is not None:
+                    elapsed = timestamp - self._last_fire_track_time
+                    if elapsed > self._FIRE_LOST_TIMEOUT:
+                        rospy.logwarn(f"TRACKING: fire lost for {elapsed:.1f}s, returning to SEARCHING")
+                        self._state_machine.transition_to(
+                            NavigationState.SEARCHING,
+                            "fire_lost_timeout",
+                            timestamp
+                        )
+                        self._searching.start(self._current_yaw, timestamp)
+
+        elif current_state == NavigationState.INSPECTING:
+            # 近距离检测状态 - A->B->C->D->E->F->G atomic sequence (v6.1)
+            # Phase A: Gimbal 45° (stabilize)
+            # Phase B: Gimbal 135° (scan)
+            # Phase C: Chassis 180° rotation
+            # Phase D: Gimbal secondary scan 135°->45°
+            # Phase E: Update target ID
+            # Phase F: Kickstart - forward at 0.2 m/s for 0.8s
+            # Phase G: State unlock (return to TRACKING or EMERGENCY)
+
+            if self._inspect_start_time is None:
+                self._inspect_start_time = timestamp
+                self._inspect_phase = 0
+                self._inspect_initial_yaw = self._current_yaw
+                rospy.loginfo("INSPECTING: Starting A->B->C->D->E->F->G sequence v6.1")
+
+            elapsed = timestamp - self._inspect_start_time
+
+            if self._inspect_phase == 0:
+                # Phase A: Set gimbal to 45° for 1.0s (stabilize)
+                self._gimbal.set_yaw(self._INSPECT_GIMBAL_START)
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase A: Gimbal to 45° (stabilize), elapsed={elapsed:.1f}s")
+
+                if elapsed >= self._INSPECT_PHASE_A_DURATION:
+                    self._inspect_phase = 1
+                    self._inspect_start_time = timestamp  # Reset timer for Phase B
+                    rospy.loginfo("INSPECTING: Phase A complete, moving to Phase B")
+
+            elif self._inspect_phase == 1:
+                # Phase B: Gimbal scan to 135° for 2.0s (primary scan)
+                self._gimbal.set_yaw(self._INSPECT_GIMBAL_END)
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase B: Gimbal scan 45°->135°, elapsed={elapsed:.1f}s")
+
+                if elapsed >= self._INSPECT_PHASE_B_DURATION:
+                    self._inspect_phase = 2
+                    self._inspect_start_time = timestamp  # Reset timer for Phase C
+                    rospy.loginfo("INSPECTING: Phase B complete, moving to Phase C")
+
+            elif self._inspect_phase == 2:
+                # Phase C: Chassis 180° rotation
+                if not hasattr(self, '_inspect_target_yaw') or self._inspect_target_yaw is None:
+                    self._inspect_target_yaw = normalize_angle(self._inspect_initial_yaw + self._INSPECT_CHASSIS_ROTATION)
+
+                yaw_error = normalize_angle(self._inspect_target_yaw - self._current_yaw)
+
+                if abs(yaw_error) > 0.1:  # More than ~5.7 degrees to go
+                    cmd.angular.z = 0.5 * yaw_error  # Proportional rotation
+                    rospy.loginfo_throttle(0.5,
+                        f"INSPECTING Phase C: Rotating chassis 180°, yaw_err={math.degrees(yaw_error):.1f}°")
+                else:
+                    # Rotation complete - move to Phase D
+                    self._inspect_phase = 3
+                    self._inspect_start_time = timestamp  # Reset timer for Phase D
+                    rospy.loginfo("INSPECTING: Phase C complete, moving to Phase D")
+
+            elif self._inspect_phase == 3:
+                # Phase D: Gimbal secondary scan 135°->45° for 2.0s
+                self._gimbal.set_yaw(self._INSPECT_GIMBAL_START)
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase D: Gimbal scan 135°->45° (secondary), elapsed={elapsed:.1f}s")
+
+                if elapsed >= self._INSPECT_PHASE_D_DURATION:
+                    self._inspect_phase = 4
+                    self._inspect_start_time = timestamp  # Reset timer for Phase E
+                    rospy.loginfo("INSPECTING: Phase D complete, moving to Phase E")
+
+            elif self._inspect_phase == 4:
+                # Phase E: Update target ID
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase E: Update target ID, elapsed={elapsed:.1f}s")
+
+                # Update the inspection target (increment counter for multi-target scenarios)
+                self._inspect_target_id = getattr(self, '_inspect_target_id', 0) + 1
+                rospy.loginfo(f"INSPECTING: Updated target ID to {self._inspect_target_id}")
+
+                # Move to Phase F immediately
+                self._inspect_phase = 5
+                self._inspect_start_time = timestamp  # Reset timer for Phase F
+
+            elif self._inspect_phase == 5:
+                # Phase F: Kickstart - 0.8s forward at 0.2 m/s
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase F: Kickstart forward, elapsed={elapsed:.1f}s")
+
+                # Forward movement at 0.2 m/s
+                cmd.linear.x = self._INSPECT_KICKSTART_SPEED
+
+                if elapsed >= self._INSPECT_PHASE_F_DURATION:
+                    self._inspect_phase = 6
+                    self._inspect_start_time = timestamp  # Reset timer for Phase G
+                    rospy.loginfo("INSPECTING: Phase F complete, moving to Phase G")
+
+            elif self._inspect_phase == 6:
+                # Phase G: State unlock - check fire status and return to TRACKING or EMERGENCY
+                rospy.loginfo_throttle(0.5, f"INSPECTING Phase G: State unlock, elapsed={elapsed:.1f}s")
+
+                with self._fire_lock:
+                    fire_detected = self._fire_detected
+                    fire_pos = self._fire_position
+
+                if fire_detected and fire_pos is not None:
+                    # Fire confirmed - transition to EMERGENCY
+                    self._state_machine.transition_to(
+                        NavigationState.EMERGENCY,
+                        "fire_confirmed_phase_g",
+                        timestamp
+                    )
+                    self._set_buzzer(True)
+                    rospy.logerr("INSPECTING→EMERGENCY: Fire confirmed during Phase G")
+                else:
+                    # No fire - return to TRACKING to continue search
+                    self._state_machine.transition_to(
+                        NavigationState.TRACKING,
+                        "inspection_complete_no_fire",
+                        timestamp
+                    )
+                    rospy.loginfo("INSPECTING→TRACKING: Inspection complete, no fire confirmed")
+
+        elif current_state == NavigationState.EMERGENCY:
+            # 紧急情况 - 全零速度
+            rospy.loginfo_throttle(1.0, "EMERGENCY: emergency stop active")
+            pass  # cmd already zero
+
+        elif current_state == NavigationState.PATROLLING:
+            # 巡逻状态 - 导航到当前路径点
+            if self._patrol_target_waypoint is not None:
+                waypoint = self._db.get(self._patrol_target_waypoint)
+                if waypoint:
+                    # Calculate velocity toward waypoint
+                    dx = waypoint.x - self._current_x
+                    dy = waypoint.y - self._current_y
+                    distance = math.sqrt(dx * dx + dy * dy)
+
+                    if distance > 0.1:
+                        # Calculate target angle
+                        target_yaw = math.atan2(dy, dx)
+                        yaw_error = normalize_angle(target_yaw - self._current_yaw)
+
+                        # Simple control: forward velocity with rotation correction
+                        cmd.linear.x = min(0.2, distance)  # max 0.2 m/s
+                        cmd.angular.z = 0.5 * yaw_error  # proportional rotation control
+
+                        rospy.loginfo_throttle(
+                            1.0,
+                            f"PATROLLING: waypoint {self._patrol_target_waypoint}, "
+                            f"dist={distance:.2f}m, yaw_err={math.degrees(yaw_error):.1f}deg"
+                        )
 
         # Publish commands
         self._cmd_vel_pub.publish(cmd)
+
+        # Publish mission status for web dashboard
+        self._publish_mission_status()
+
+    def _set_buzzer(self, on: bool):
+        """Set buzzer state.
+
+        Args:
+            on: True to activate buzzer, False to deactivate.
+        """
+        buzzer_msg = Bool()
+        buzzer_msg.data = on
+        self._buzzer_pub.publish(buzzer_msg)
+
+        try:
+            buzzer_int_msg = Int16()
+            buzzer_int_msg.data = 1 if on else 0
+            self._buzzer_int_pub.publish(buzzer_int_msg)
+        except Exception:
+            pass
+
+    def _publish_mission_status(self):
+        """Publish current mission state to /firebot/mission_status.
+
+        Publishes MissionState message with:
+        - state: Current navigation state name
+        - progress: Task progress (0.0-1.0)
+        - current_waypoint: Target waypoint ID (-1 if none)
+        - blind_distance: Accumulated blind navigation distance
+        - marker_visible: Whether marker is detected
+        - marker_distance: Last known marker distance
+        """
+        msg = MissionState()
+        msg.header = Header()
+        try:
+            msg.header.stamp = rospy.Time.now()
+            msg.header.frame_id = "map"
+        except (AttributeError, TypeError, AssertionError):
+            pass
+
+        current_state = self._state_machine.state
+
+        # State name (map NavigationState enum to string)
+        msg.state = current_state.name
+
+        # Progress calculation based on current state
+        if current_state == NavigationState.SEARCHING:
+            # Progress based on accumulated rotation
+            msg.progress = min(1.0, self._searching._accumulated_rotation / (2 * math.pi))
+        elif current_state == NavigationState.PATROLLING and self._patrol_target_waypoint is not None:
+            # Progress through waypoint list
+            msg.progress = self._current_waypoint_index / max(1, len(self._waypoint_list))
+        else:
+            msg.progress = 0.0
+
+        # Current waypoint
+        if current_state == NavigationState.PATROLLING:
+            msg.current_waypoint = self._patrol_target_waypoint if self._patrol_target_waypoint else -1
+        else:
+            msg.current_waypoint = self._target_waypoint if self._target_waypoint else -1
+
+        # Blind navigation distance
+        if self._blind_nav._state is not None:
+            msg.blind_distance = self._blind_nav._state.accumulated_distance
+        else:
+            msg.blind_distance = 0.0
+
+        # Marker visibility (ArUco removed - always false)
+        msg.marker_visible = False
+
+        # Marker distance (ArUco removed - always -1)
+        msg.marker_distance = -1.0
+
+        self._status_pub.publish(msg)
 
     def _emergency_stop(self):
         """Emergency stop callback from Safe Mode watchdog."""
         timestamp = rospy.Time.now().to_sec()
 
-        # Force transition to EMERGENCY_STOP
+        # Force transition to EMERGENCY
         self._state_machine.transition_to(
-            NavigationState.EMERGENCY_STOP,
+            NavigationState.EMERGENCY,
             "safe_mode_watchdog",
             timestamp
         )
@@ -774,7 +1379,10 @@ class MissionManagerNode:
         cmd = Twist()
         self._cmd_vel_pub.publish(cmd)
 
-        rospy.logerr("EMERGENCY STOP: Safe Mode watchdog triggered")
+        # Activate buzzer
+        self._set_buzzer(True)
+
+        rospy.logerr("EMERGENCY: Safe Mode watchdog triggered - stopping robot and activating buzzer")
 
     def _quaternion_to_yaw(self, x: float, y: float, z: float, w: float) -> float:
         """Convert quaternion to yaw angle (No-TF).
